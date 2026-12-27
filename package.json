@@ -1,0 +1,24 @@
+{
+  "name": "rolefold",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node scripts/worker.mjs && next dev --webpack",
+    "build": "node scripts/worker.mjs && next build --webpack",
+    "start": "next start",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.2.8",
+    "jszip": "3.10.1",
+    "lucide-react": "1.31.0",
+    "next": "16.3.4",
+    "pdfjs-dist": "5.4.624",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  }
+}
