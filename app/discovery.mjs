@@ -33,16 +33,18 @@ const normalize = (text) => text.toLowerCase()
   .replace(/\bbangalore\b/g, "bengaluru").replace(/\bgurgaon\b/g, "gurugram");
 const updated = (job) => Date.parse(job.updated) || job.firstSeen || 0;
 
-export function filterJobs(jobs, { query = "", board, mode, savedOnly, sort }, saved = []) {
+export function filterJobs(jobs, { query = "", board, mode, savedOnly, sort, status }, saved = []) {
   const terms = normalize(query).split(/\s+/).filter(Boolean);
   const seen = new Set(saved);
   return jobs.filter((job) => {
-    if ((savedOnly && !seen.has(job.id)) || (board && job.board !== board) ||
+    if ((status && job.status !== status) || (savedOnly && !seen.has(job.id)) || (board && job.board !== board) ||
         (mode && workMode(job) !== mode)) return false;
     const text = normalize([job.title, job.company, job.city, jobType(job),
       workMode(job), job.description].join(" "));
     return terms.every((term) => text.includes(term));
   }).sort((a, b) =>
+    (sort === "best" && (a.cityRank - b.cityRank ||
+      (b.coverage?.score ?? -1) - (a.coverage?.score ?? -1))) ||
     (sort === "company" ? a.company.localeCompare(b.company) : updated(b) - updated(a)) ||
     a.title.localeCompare(b.title) || a.id.localeCompare(b.id),
   );

@@ -8,13 +8,18 @@ import {
 import {
   fetchCatalog, filterJobs, isNew, jobType, needsRefresh, timestamp, workMode,
 } from "./discovery.mjs";
+import Link from "next/link";
+import { blank } from "./engine.mjs";
+import { storage } from "./files.mjs";
+import { prepareJob, screen } from "./matching.mjs";
+import { Eligibility, labels } from "./eligibility.jsx";
 import { BoardReport } from "./report.jsx";
 import "./jobs.css";
 
 const bookmarksKey = "rolefold.saved.v1";
-const defaults = { query: "", board: "", mode: "", sort: "recent", savedOnly: false };
+const defaults = { query: "", board: "", mode: "", sort: "", savedOnly: false, status: "" };
 
-function Details({ job, saved, toggle, back }) {
+function Details({ job, saved, toggle, back, onConfirm }) {
   const details = [workMode(job), jobType(job)].filter(Boolean);
   return (
     <article className="panel detail" aria-label="Job description">
@@ -37,6 +42,7 @@ function Details({ job, saved, toggle, back }) {
         </a>
         <small>{timestamp(job.updated) ? "Updated " + timestamp(job.updated) : "Checked " + timestamp(job.checked)}</small>
       </div>
+      {job.checks && <Eligibility key={job.id} job={job} onConfirm={onConfirm} />}
       <h3>About the role</h3>
       <p>{job.description || "Open the employer’s posting for the full description."}</p>
     </article>
@@ -52,8 +58,23 @@ export default function Jobs() {
   const [filters, setFilters] = useState(defaults);
   const [selected, select] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [profile, setProfile] = useState(undefined);
+  const [profileError, setProfileError] = useState(false);
+  const [confirmations, setConfirmations] = useState(new Set());
+  const [now, setNow] = useState(Date.now);
   const list = useRef(null);
   const detail = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    storage("personal").then((value) => {
+      if (active) setProfile(value?.p?.verified ? { ...blank, ...value.p } : null);
+    }).catch(() => {
+      if (active) { setProfileError(true); setProfile(null); }
+    });
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     try {
@@ -78,7 +99,11 @@ export default function Jobs() {
           if (!needsRefresh(cached)) return;
         }
         const fresh = await fetchCatalog(true, signal);
-        if (!signal.aborted) setData(fresh);
+        if (!signal.aborted) {
+          setConfirmations(new Set());
+          setNow(Date.now());
+          setData(fresh);
+        }
       } catch {
         if (!signal.aborted) setError(true);
       } finally {
@@ -89,7 +114,20 @@ export default function Jobs() {
     return () => controller.abort();
   }, [attempt]);
 
-  const visible = useMemo(() => filterJobs(data?.jobs || [], filters, saved), [data, filters, saved]);
+  const prepared = useMemo(() => {
+    if (!data || profile === undefined) return [];
+    return profile ? data.jobs.map(prepareJob) : data.jobs;
+  }, [data, profile]);
+  const screened = useMemo(() => screen(prepared, profile, confirmations, now),
+    [prepared, profile, confirmations, now]);
+  const counts = { eligible: 0, review: 0, excluded: 0 };
+  if (profile) for (const row of screened) counts[row.status]++;
+  const status = profile && !filters.savedOnly
+    ? filters.status || (counts.eligible ? "eligible" : counts.review ? "review" : "eligible")
+    : "";
+  const sort = filters.sort || (profile ? "best" : "recent");
+  const visible = useMemo(() => filterJobs(screened, { ...filters, sort, status }, saved),
+    [screened, filters, sort, status, saved]);
   const job = visible.find((item) => item.id === selected) || visible[0];
   const showDetail = Boolean(job && job.id === selected);
   const offline = data && !data.responded;
@@ -99,6 +137,16 @@ export default function Jobs() {
     select(null);
     if (list.current) list.current.scrollTop = 0;
   };
+
+  function confirmJob() {
+    const original = prepared.find((row) => row.id === job.id);
+    const next = new Set(confirmations);
+    if (next.has(original)) next.delete(original);
+    else next.add(original);
+    setConfirmations(next);
+    setFilters({ ...filters, status: next.has(original) ? "eligible" : "review" });
+    select(job.id);
+  }
 
   function toggle(id) {
     const next = saved.includes(id) ? saved.filter((key) => key !== id) : [...saved, id];
@@ -155,18 +203,30 @@ export default function Jobs() {
           <option value="">All work modes</option>
           <option>Remote</option><option>Hybrid</option><option>On-site</option>
         </select>
-        <select aria-label="Order results" value={filters.sort} onChange={(e) => change({ sort: e.target.value })}>
+        <select aria-label="Order results" value={sort} onChange={(e) => change({ sort: e.target.value })}>
+          {profile && <option value="best">Best match</option>}
           <option value="recent">Latest updates</option><option value="company">Company A–Z</option>
         </select>
       </div>
       {data && <BoardReport data={data} />}
+      {profile === null && (
+        <p className="match-note">{profileError ? "Profile unavailable. Check your browser storage." :
+          <><Link href="/profile">Save a profile</Link> to check eligibility and compare résumé skills.</>}</p>
+      )}
       {temporary && <p role="status">Storage is unavailable. Bookmarks will last only in this tab.</p>}
       {error && <p className="warning" role="alert">Refresh failed. {data ? "Showing the last check." : "Please try again."}</p>}
-      {data && !offline && (
+      {data && !offline && profile !== undefined && (
         <div className="switches">
-          <button aria-pressed={!filters.savedOnly} onClick={() => change({ savedOnly: false })}>
-            All jobs <span>{data.active}</span>
-          </button>
+          {profile ? Object.entries(labels).map(([key, label]) => (
+            <button key={key} aria-pressed={status === key}
+              onClick={() => change({ savedOnly: false, status: key })}>
+              {label} <span>{counts[key]}</span>
+            </button>
+          )) : (
+            <button aria-pressed={!filters.savedOnly} onClick={() => change({ savedOnly: false })}>
+              All jobs <span>{data.active}</span>
+            </button>
+          )}
           <button aria-pressed={filters.savedOnly} onClick={() => change({ savedOnly: true })}>
             <Bookmark /> Saved <span>{bookmarked}</span>
           </button>
@@ -182,6 +242,9 @@ export default function Jobs() {
                   <span className="employer">{row.company}{isNew(row) && <span className="new">New</span>}</span>
                   <strong>{row.title}</strong>
                   <span className="place"><MapPin />{row.city}</span>
+                  {row.checks && <span className={"status " + row.status}>
+                    {labels[row.status]}{row.coverage.score !== null && " · " + row.coverage.score + "% résumé coverage"}
+                  </span>}
                 </button>
                 <button aria-label={"Bookmark " + row.title + " at " + row.company} aria-pressed={saved.includes(row.id)}
                   className="bookmark" onClick={() => toggle(row.id)}>
@@ -191,17 +254,20 @@ export default function Jobs() {
             ))}
           </div>
           <div ref={detail} className="reader" role="region" aria-label="Selected role" tabIndex={0}>
-            <Details job={job} saved={saved.includes(job.id)} toggle={() => toggle(job.id)} back={back} />
+            <Details job={job} saved={saved.includes(job.id)} toggle={() => toggle(job.id)} back={back} onConfirm={confirmJob} />
           </div>
         </div>
       ) : (
         <div className="panel empty" role="status">
           {loading ? <RefreshCw className="spinning" /> : data?.active ? <SearchX /> : <BriefcaseBusiness />}
-          {loading ? <h2>Checking employer boards…</h2>
+          {profile === undefined ? <h2>Checking profile…</h2>
+            : loading ? <h2>Checking employer boards…</h2>
             : !data || offline ? <><h2>Job boards unavailable</h2><p>Try refreshing again in a minute.</p></>
             : !data.active ? <h2>No current technology openings in India</h2>
             : filters.savedOnly && !bookmarked ? <><h2>No saved openings</h2><p>Bookmark an active job to find it here.</p>
                 <button className="outline" onClick={() => change(defaults)}>Browse all jobs</button></>
+            : status && !counts[status] ? <><h2>No jobs in “{labels[status]}”</h2>
+                <p>Check another category or <Link href="/profile">review your profile</Link>.</p></>
             : <><h2>No jobs match these filters</h2>
                 <button className="outline" onClick={() => change(defaults)}><X />Clear filters</button></>}
         </div>

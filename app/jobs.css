@@ -84,3 +84,21 @@
   .jobs .refresh { min-height: 42px; }
   .company-line button { padding: 8px 10px; }
 }
+
+.switches { flex-wrap: wrap; }
+.match-note { font-size: .94rem; margin: 0 0 18px; color: #51576c; }
+.jobs a:not(.primary) { color: var(--violet); text-decoration: underline; }
+.status { font-size: .83rem; font-weight: 600; }
+.status.eligible { color: #08714e; }
+.status.review { color: #8c4909; }
+.status.excluded { color: #804052; }
+.eligibility { display: grid; gap: 9px; margin-top: 20px; padding: 16px; background: #f7f7fd; border-radius: 12px; }
+.eligibility .status { font-size: 1rem; }
+.eligibility p, .eligibility summary { font-size: .91rem; line-height: 1.55; }
+.eligibility summary { color: #5239c7; font-weight: 580; }
+.eligibility small { color: #555e73; }
+.eligibility details[open] summary { margin-bottom: 8px; }
+.eligibility dl { font-size: .87rem; margin: 10px 0 0; }
+.eligibility dt { font-weight: 600; margin-top: 8px; }
+.eligibility dd { margin: 2px 0; color: #42495d; }
+.eligibility button { justify-self: start; white-space: normal; }

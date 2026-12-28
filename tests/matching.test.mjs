@@ -1,0 +1,120 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { blank, extract } from "../app/engine.mjs";
+import { filterJobs } from "../app/discovery.mjs";
+import { gate, match, prepareJob, profileIndex, rank, screen, splitJobs } from "../app/matching.mjs";
+
+const now = Date.now();
+const p = { ...blank, ...extract("Demo Graduate\nBuilt Python APIs with SQL and JavaScript.\nLearning Rust"),
+  year: "2027", exp: "0", gpa: "7.5" };
+const job = (description, patch) => prepareJob({
+  id: "demo-1", title: "Software Engineer", company: "Example", city: "Bengaluru",
+  checked: now, description, ...patch,
+});
+const structured = job("Minimum qualifications\nClass of 2027\nFreshers welcome\nMinimum CGPA of 7.5/10");
+
+test("explicit requirements pass at the thresholds, missing numbers never count as zero", () => {
+  assert.equal(gate(p, structured).pass, true);
+  for (const key of ["year", "exp", "gpa", "verified"]) {
+    const result = gate({ ...p, [key]: "" }, structured, undefined, true);
+    assert.equal(result.pass, false);
+    assert.equal(result.missing.length, 1);
+  }
+  for (const patch of [{ year: "2026" }, { gpa: "7.49" }])
+    assert.equal(gate({ ...p, ...patch }, structured).fail.length, 1);
+});
+
+test("preferred qualifications, alternatives and four-point grades are not hard requirements", () => {
+  const info = splitJobs("2026 or 2027 graduates\nMinimum 7.5 CGPA\nRequired skills: React and SQL\nPreferred qualifications:\n3+ years of experience\nPython");
+  assert.equal(info.years, "2026, 2027");
+  assert.equal(info.gpa, "7.5");
+  assert.equal(info.exp, "");
+  assert.equal(info.must, "React, SQL");
+  assert.match(info.preferred, /Python/);
+  assert.equal(splitJobs("Must have: Python or Java").must, "");
+  assert.equal(splitJobs("2 years of experience preferred").exp, "");
+  assert.equal(splitJobs("CGPA 3.5/4").gpa, "");
+});
+
+test("100% coverage cannot override a mandatory experience threshold", () => {
+  const role = job("2–5 years of software engineering experience\nRequired skills: Python, SQL");
+  const [result] = screen([role], p, new Set([role]));
+  assert.equal(result.coverage.score, 100);
+  assert.equal(result.status, "excluded");
+  assert.equal(result.checks.canConfirm, false);
+  assert.match(result.checks.fail[0], /2\+/);
+});
+
+test("only supported résumé lines count, never a URL, email, negation or learning goal", () => {
+  const text = p.verified + "\nNo Docker experience\nhttps://example.invalid/Kotlin\nredis@example.invalid";
+  const profile = extract(text);
+  const result = match(profileIndex(profile), job("Java, JavaScript, SQL, Python, Rust, Docker, Kotlin, Redis"));
+  assert.equal(result.count, 3);
+  assert.equal(result.score, 38);
+  assert.deepEqual(result.evidence.filter((r) => r.line).map((r) => r.key), ["JavaScript", "Python", "SQL"]);
+  assert.equal(profile.skills, "JavaScript, Python, SQL");
+  assert.equal(match(profileIndex(profile), structured).score, null);
+});
+
+test("confirmed skills resolve mandatory gaps without adding résumé evidence", () => {
+  const role = job("Mandatory skills: Python, Kotlin");
+  assert.deepEqual(gate(p, role, undefined, true).missing, ["Kotlin skill evidence"]);
+  const [result] = screen([role], { ...p, skills: "Kotlin" }, new Set([role]));
+  assert.equal(result.status, "eligible");
+  assert.equal(result.coverage.score, 50);
+});
+
+test("uncertain conditions require review, including an empty description", () => {
+  const role = job("Bachelor degree and work authorization required.");
+  assert.deepEqual(role.flags, ["work authorization", "education"]);
+  assert.equal(gate(p, job("")).pass, false);
+  assert.equal(gate(p, role).pass, false);
+  const decisions = new Set([role]);
+  assert.equal(screen([role], p, decisions)[0].status, "eligible");
+  assert.equal(screen([job("New requirements")], p, decisions)[0].status, "review");
+  assert.equal(screen([role], p, new Set())[0].status, "review");
+});
+
+test("unavailable, expired and closed postings stay excluded after review", () => {
+  for (const patch of [{ closed: true }, { unavailable: true }, { checked: 0 },
+    { checked: now - 37 * 3600000 }]) {
+    assert.equal(gate(p, { ...structured, ...patch }, undefined, true, now).pass, false);
+  }
+});
+
+test("preference order uses city aliases and strict mode distinguishes missing work mode", () => {
+  const prefs = { ...p, cities: "Gurgaon, Bangalore", strict: true, roles: "Engineer, Developer" };
+  assert.equal(rank(prefs, structured), 1);
+  assert.equal(rank(prefs, { city: "Gurugram" }), 0);
+  assert.equal(gate(prefs, { ...structured, city: "Pune" }).fail.length, 1);
+  assert.equal(gate({ ...prefs, roles: "Analyst" }, structured).fail.length, 1);
+  assert.equal(gate({ ...p, mode: "Remote" }, structured).review.length, 1);
+  assert.equal(gate({ ...p, mode: "Remote" }, { ...structured, mode: "Hybrid" }).fail.length, 1);
+});
+
+test("salary preferences request the correct manual check for internships and full-time jobs", () => {
+  const prefs = { ...p, stipend: "12000", fixed: "6", pay: "8", unlisted: false };
+  assert.equal(gate(prefs, structured).review.length, 2);
+  const internship = job("Freshers eligible", { title: "Software Engineer Intern" });
+  assert.match(gate(prefs, internship).review.join(), /stipend/);
+  assert.equal(gate({ ...prefs, unlisted: true }, internship).pass, true);
+});
+
+test("screening, bookmarks and matching sort compose, browsing works without a profile", () => {
+  const jobs = [structured, job("Python", { id: "demo-2" }), job("SQL, React", { id: "demo-3" }),
+    job("3 years of experience", { id: "demo-4" })];
+  assert.equal(screen(jobs, null, new Set()), jobs);
+  const rows = screen(jobs, p, new Set());
+  assert.deepEqual(rows.map((r) => r.status), ["eligible", "review", "review", "excluded"]);
+  const filters = { status: "review", sort: "best", query: "Bangalore" };
+  assert.deepEqual(filterJobs(rows, filters).map((r) => r.id), ["demo-2", "demo-3"]);
+  assert.equal(filterJobs(rows, { ...filters, savedOnly: true }, ["demo-3"]).length, 1);
+});
+
+test("multiple thresholds cannot silently qualify someone on the first one alone", () => {
+  for (const description of [
+    "0 years of experience\n4 years of experience",
+    "Freshers welcome\nCGPA 7/10\nMinimum CGPA 9/10",
+    "Class of 2027\nClass of 2028",
+  ]) assert.equal(gate(p, job(description)).pass, false);
+});
