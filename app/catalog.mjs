@@ -1,0 +1,136 @@
+import { employers, provider } from "./boards.mjs";
+import { readSource } from "./sources.mjs";
+const empty = (board) => ({
+  board,
+  success: 0,
+  checked: 0,
+  state: "pending",
+  jobs: [],
+  added: 0,
+  removed: 0,
+});
+const table = Object.keys(employers);
+const minute = 60 * 1000;
+export function nextSnapshot(prev, results, now) {
+  if (!results)
+    return {
+      ...prev,
+      state: "unavailable",
+      checked: now,
+      added: 0,
+      removed: 0,
+    };
+  const originals = new Map(prev.jobs.map((x) => [x.id, x]));
+  const seen = new Set();
+  let added = 0;
+  const jobs = [];
+  for (const job of results) {
+    if (seen.has(job.id)) continue;
+    seen.add(job.id);
+    const old = originals.get(job.id);
+    if (prev.success && !old) added++;
+    jobs.push({
+      ...job,
+      firstSeen: old?.firstSeen || now,
+      baseline: old?.baseline ?? !prev.success,
+    });
+  }
+  return {
+    board: prev.board,
+    checked: now,
+    success: now,
+    state: "ok",
+    jobs,
+    added,
+    removed: prev.jobs.filter((x) => !seen.has(x.id)).length,
+  };
+}
+
+const upsert = `INSERT INTO job_boards(board,checked,success,state,listings,added,removed)
+  VALUES(?,?,?,?,?,?,?)
+  ON CONFLICT(board) DO UPDATE SET
+    checked=excluded.checked, success=excluded.success, state=excluded.state,
+    listings=excluded.listings, added=excluded.added, removed=excluded.removed
+  WHERE excluded.checked > job_boards.checked AND
+    (excluded.state='ok' OR excluded.success >= job_boards.success)`;
+
+export function initialize(db) {
+  db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS job_boards (
+      board TEXT PRIMARY KEY, checked INTEGER NOT NULL, success INTEGER NOT NULL,
+      state TEXT NOT NULL, listings TEXT NOT NULL, added INTEGER NOT NULL, removed INTEGER NOT NULL
+    )`);
+  return db;
+}
+
+export function loadBoards(db) {
+  const records = new Map(db.prepare("SELECT * FROM job_boards").all().map(
+    ({ listings, ...row }) => [row.board, { ...row, jobs: JSON.parse(listings) }],
+  ));
+  return table.map((board) => records.get(board) || empty(board));
+}
+
+// Coalesce concurrent refreshes within the same Next.js server process.
+const active = new WeakMap();
+export async function refreshBoards(db, now = Date.now(), read = readSource) {
+  if (active.has(db)) return active.get(db);
+  const pending = scan(db, now, read);
+  active.set(db, pending);
+  try {
+    return await pending;
+  } finally {
+    active.delete(db);
+  }
+}
+
+async function scan(db, now, read) {
+  const todo = loadBoards(db).filter((row) =>
+    !row.checked || now - row.checked >= (row.state === "ok" ? 10 * minute : minute),
+  );
+  const save = db.prepare(upsert);
+  async function worker() {
+    while (todo.length) {
+      const previous = todo.shift();
+      let row;
+      try {
+        const { jobs } = await read(previous.board);
+        if (!Array.isArray(jobs) || jobs.some((job) => job.board !== previous.board))
+          throw Error("Invalid board response");
+        row = nextSnapshot(previous, jobs, now);
+      } catch {
+        // Keep the last successful baseline so a temporary outage never counts as a closure.
+        row = nextSnapshot(previous, null, now);
+      }
+      save.run(row.board, row.checked, row.success, row.state, JSON.stringify(row.jobs),
+        row.added, row.removed);
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return loadBoards(db);
+}
+
+export function catalog(rows, summary = false, now = Date.now()) {
+  let count = 0;
+  const jobs = [];
+  const sources = rows.map((row) => {
+    const state = row.state === "ok" && now - row.success > 36 * 60 * minute
+      ? "stale" : row.state;
+    const available = state === "ok" ? row.jobs.length : 0;
+    count += available;
+    if (!summary && state === "ok") {
+      for (const job of row.jobs) jobs.push({ ...job, checked: row.success });
+    }
+    return {
+      board: row.board, company: employers[row.board], provider: provider(row.board),
+      state, checked: row.checked, success: row.success, count: available,
+      added: row.added, removed: row.removed,
+    };
+  });
+  return {
+    sources,
+    active: count,
+    responded: sources.filter((s) => s.state === "ok").length,
+    checked: Math.max(0, ...sources.map((s) => s.checked)),
+    ...(summary ? {} : { jobs }),
+  };
+}

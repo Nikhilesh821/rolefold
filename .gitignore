@@ -53,3 +53,6 @@ yarn-error.log*
 /.openai/
 
 /node_modules
+
+# Local cache of employer listings
+/.rolefold/

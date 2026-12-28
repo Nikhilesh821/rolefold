@@ -1,14 +1,15 @@
 import "@fontsource-variable/inter";
 import "./globals.css";
+import { Navigation } from "./navigation.jsx";
 export const metadata = {
   title: "Rolefold — Job workspace",
-  description: "Review your resume, skills and job preferences.",
+  description: "Browse technology jobs in India and manage your job search profile.",
   icons: { icon: "/favicon.svg" },
 };
 export default function Layout({ children }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><Navigation />{children}</body>
     </html>
   );
 }

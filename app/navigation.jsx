@@ -1,0 +1,24 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { BriefcaseBusiness, UserRound } from "lucide-react";
+
+export function Navigation() {
+  const path = usePathname();
+  return (
+    <header>
+      <div className="nav">
+        <Link className="brand" href="/"><img src="/favicon.svg" alt="" />Rolefold</Link>
+        <nav aria-label="Workspace">
+          <Link href="/" aria-current={path === "/" ? "page" : undefined}>
+            <BriefcaseBusiness />Jobs
+          </Link>
+          <Link href="/profile" aria-current={path === "/profile" ? "page" : undefined}>
+            <UserRound />Profile
+          </Link>
+        </nav>
+      </div>
+    </header>
+  );
+}

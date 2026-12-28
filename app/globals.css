@@ -328,3 +328,16 @@ pre {
   .fields { grid-template-columns: 1fr; }
   .nav { height: 64px; }
 }
+
+.nav a { color: inherit; }
+.nav nav { display: flex; gap: 10px; }
+.nav nav a { color: #525a70; padding: 10px 15px; border-radius: 10px; }
+.nav nav [aria-current="page"] { color: var(--violet); background: #f0edff; }
+.nav nav a:hover { color: var(--violet); }
+@media (max-width: 540px) {
+  .nav nav { gap: 2px; }
+  .nav nav a { padding: 9px; }
+  .nav nav svg { display: none; }
+  .nav .brand { font-size: 1.25rem; }
+  .nav .brand img { width: 30px; height: 30px; }
+}
