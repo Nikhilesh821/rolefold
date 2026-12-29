@@ -63,13 +63,14 @@ export function tags(text) {
 export function extract(s) {
   const email = s.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0] || "";
   const phone = s.match(/(?:\+91[ -]?)?\b[6-9](?:[ -]?\d){9}\b/)?.[0] || "";
+  const evidence = resumeEvidence(s);
   return {
     base: s,
     verified: s,
     email,
     phone,
     name: s.split("\n")[0].split(/[|•@]/)[0].slice(0, 65).trim(),
-    skills: tags(s).filter((k) => s.split("\n").some((line) => supports(line, k))).join(", "),
+    skills: tags(s).filter((key) => evidence.has(key)).join(", "),
     gpa: s.match(/(?:cgpa|cpi)[\s:=\-]*(\d(?:\.\d+)?|10)\b/i)?.[1] || "",
     degree:
       s.match(/\b(?:B\.?\s?Tech|M\.?\s?Tech|B\.E\.|MCA|BCA|B\.Sc)\b/i)?.[0] ||
@@ -84,13 +85,34 @@ function goSkill(text) {
 
 // Do not let a keyword in a goal, denial or team-only claim become personal evidence.
 // Ambiguous sentences can be clarified in the verified text before saving.
-const uncertain = /\b(?:no|not|without|never|lack(?:s|ing)?|unfamiliar|none|haven['’]t|didn['’]t|don['’]t|studying|beginning to learn|(?:want|plan|hope|intend|aim)(?:s|ning)? to (?:learn|study|use)|interested in|next semester|not yet|will learn|aspiring to|team (?:used|uses))\b|\blearning\b(?!\s+(?:model|algorithm|system|pipeline)s?\b)/i;
+const uncertain = /\b(?:no|not|without|never|lack(?:s|ing)?|unfamiliar|none|haven['’]t|didn['’]t|don['’]t|studying|yet to|intend to|planning to|would like to|hoping to|aiming to|wish to|eager to|want to|will (?:use|study|explore)|beginning to learn|(?:want|plan|hope|intend|aim)(?:s|ning)? to (?:learn|study|use)|interested in|next semester|not yet|will learn|aspiring to|team (?:used|uses))\b|\blearning\b(?!\s+(?:model|algorithm|system|pipeline)s?\b)/i;
 export function supports(line, key) {
   const value = line.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+/gi, " ");
   return value.split(/[.;!?]\s+/).some((part) =>
     has(part, key) && (norm(key) !== "go" || goSkill(part)) &&
     !uncertain.test(part.replace(/\b(?:machine|deep|reinforcement) learning\b/gi, "ML")),
   );
+}
+
+// A list under a learning goal or a denial is not a list of qualifications.
+export const sectionTitle = (line) =>
+  /^(?:(?:professional|technical|relevant|selected|work|personal|key|academic|core) )?(?:summary|profile|objective|education|projects?|experience|internships?|skills?|certifications?|achievements?|awards|activities|publications|interests|languages|extracurriculars)\s*:?$/i.test(line.trim());
+
+export function resumeEvidence(text) {
+  const evidence = new Map();
+  let ignore = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (sectionTitle(line) || /^(?:skills|languages|stack):/i.test(line)) ignore = false;
+    if (/(?:^|\s)(?:learning goals|skills to learn|currently learning|future plans|no experience with|technologies to learn|tools to explore|want to learn)\s*:?$/i.test(line)) {
+      ignore = true;
+    }
+    if (ignore) continue;
+    for (const key of tags(line)) {
+      if (!evidence.has(key) && supports(line, key)) evidence.set(key, line);
+    }
+  }
+  return evidence;
 }
 
 // A new file or full paste starts a new candidate unless both identity fields match.

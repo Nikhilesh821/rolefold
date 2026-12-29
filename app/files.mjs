@@ -19,7 +19,7 @@ export async function readFile(file) {
       )
       .join("\n");
   } else if (/\.pdf$/i.test(file.name)) {
-    const pdf = await import("pdfjs-dist/build/pdf.mjs");
+    const pdf = await import("pdfjs-dist/legacy/build/pdf.mjs");
     pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     const doc = await pdf.getDocument({
       data: await file.arrayBuffer(),

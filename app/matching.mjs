@@ -1,5 +1,5 @@
 import { cityRank } from "./locations.mjs";
-import { list, norm, supports, tags } from "./engine.mjs";
+import { list, norm, resumeEvidence, tags } from "./engine.mjs";
 import { isCurrent, jobType, workMode } from "./discovery.mjs";
 
 const optionalHeading = /^(?:preferred qualifications|bonus points|good to have|nice to have|preferred skills)\s*:?$/i;
@@ -149,15 +149,9 @@ export function prepareJob(raw) {
 
 // Index the first supporting line once per profile, independent of the number of jobs.
 export function profileIndex(profile) {
-  const evidence = new Map();
-  const mentions = new Set();
-  for (const line of profile.verified.split("\n")) {
-    if (/\bgo\b/i.test(line)) mentions.add("go");
-    for (const key of tags(line)) {
-      mentions.add(norm(key));
-      if (!evidence.has(key) && supports(line, key)) evidence.set(key, line.trim());
-    }
-  }
+  const evidence = resumeEvidence(profile.verified);
+  const mentions = new Set(tags(profile.verified).map(norm));
+  if (/\bgo\b/i.test(profile.verified)) mentions.add("go");
   // Old profiles may have automatically imported goals or negative claims.
   // Do not use the same unsupported mention as independent confirmation.
   const skills = new Set(list(profile.skills).map(norm).filter((key) => !mentions.has(key)));

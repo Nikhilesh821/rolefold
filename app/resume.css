@@ -1,0 +1,54 @@
+.resume-start { margin-top: 16px; }
+body:has(.resume-review[open]) { overflow: hidden; }
+.resume-review {
+  border: 0;
+  padding: 0;
+  width: min(990px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  border-radius: 18px;
+  color: var(--dark);
+  box-shadow: 0 24px 90px #14122b44;
+  overscroll-behavior: contain;
+}
+.resume-review::backdrop { background: #12153288; }
+.resume-top, .resume-options, .resume-version > div, .resume-info {
+  display: flex;
+  align-items: center;
+  gap: 10px 20px;
+  justify-content: space-between;
+}
+.resume-top {
+  padding: 16px clamp(16px, 3vw, 28px);
+  background: white;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.resume-top h2 { margin: 0 0 4px; font-size: 1.36rem; }
+.resume-top button { padding: 9px 12px; }
+.resume-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: clamp(16px, 3vw, 28px); }
+.resume-options { flex-wrap: wrap; justify-content: flex-start; min-width: 0; border: 0; margin: 0; padding: 0; }
+.resume-options label { flex-direction: row; align-items: center; cursor: pointer; }
+.resume-options button { color: var(--violet); margin-left: auto; }
+.resume-options legend { padding: 0; margin-bottom: 6px; font-size: .9rem; }
+.resume-info { flex-wrap: wrap; background: var(--faint); padding: 14px 16px; border-radius: 12px; font-size: .9rem; gap: 6px 10px; }
+.resume-info strong { color: #4933b3; }
+.resume-info small, .resume-info div { width: 100%; color: #48516a; }
+.resume-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.resume-version { display: flex; flex-direction: column; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.resume-version b { font-size: 1.28rem; color: #08714e; }
+.resume-version progress { width: 100%; height: 9px; accent-color: var(--green); margin: 8px 0; }
+.resume-version pre { min-height: 160px; height: 30dvh; overflow: auto; border-block: 1px solid var(--line); padding: 12px 6px 12px 0; font-size: .88rem; }
+.resume-version button { margin-top: 10px; }
+.resume-version small { margin-top: auto; }
+.resume-alert, .resume-review [role="alert"] { color: #944618; }
+.resume-evidence small { margin-top: 8px; }
+.resume-evidence div { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: .88rem; }
+@media (max-width: 680px) {
+  .resume-pair { grid-template-columns: minmax(0,1fr); }
+  .resume-options { align-items: start; flex-direction: column; }
+  .resume-options button { margin-left: 0; }
+  .resume-review { max-height: 96dvh; }
+}

@@ -13,13 +13,14 @@ import { blank } from "./engine.mjs";
 import { storage } from "./files.mjs";
 import { prepareJob, screen } from "./matching.mjs";
 import { Eligibility, labels } from "./eligibility.jsx";
+import { ResumeReview } from "./resume-review.jsx";
 import { BoardReport } from "./report.jsx";
 import "./jobs.css";
 
 const bookmarksKey = "rolefold.saved.v1";
 const defaults = { query: "", board: "", mode: "", sort: "", savedOnly: false, status: "" };
 
-function Details({ job, saved, toggle, back, onConfirm }) {
+function Details({ job, profile, saved, toggle, back, onConfirm }) {
   const details = [workMode(job), jobType(job)].filter(Boolean);
   return (
     <article className="panel detail" aria-label="Job description">
@@ -43,6 +44,7 @@ function Details({ job, saved, toggle, back, onConfirm }) {
         <small>Board checked {timestamp(job.checked)}. Verify availability on the employer site.</small>
       </div>
       {job.checks && <Eligibility key={job.id} job={job} onConfirm={onConfirm} />}
+      {job.checks?.pass && <ResumeReview key={job.id + ":" + profile.revision} job={job} profile={profile} />}
       <h3>About the role</h3>
       <p>{job.description || "Open the employer’s posting for the full description."}</p>
     </article>
@@ -74,7 +76,7 @@ export default function Jobs() {
       try {
         const value = await storage("personal");
         if (!active || request !== read) return;
-        setProfile(value?.p?.verified ? { ...blank, ...value.p } : null);
+        setProfile(value?.p?.verified ? { ...blank, ...value.p, revision: value.revision ?? 0 } : null);
         setProfileError(false);
       } catch {
         if (!active || request !== read) return;
@@ -275,7 +277,7 @@ export default function Jobs() {
             ))}
           </div>
           <div ref={detail} className="reader" role="region" aria-label="Selected role" tabIndex={0}>
-            <Details job={job} saved={saved.includes(job.id)} toggle={() => toggle(job.id)} back={back} onConfirm={confirmJob} />
+            <Details job={job} profile={profile} saved={saved.includes(job.id)} toggle={() => toggle(job.id)} back={back} onConfirm={confirmJob} />
           </div>
         </div>
       ) : (
