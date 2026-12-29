@@ -127,3 +127,47 @@ test("missing profile email can be explicitly included without replacing an exis
   assert.ok(compare(other, job, opt).tailored.issues.length);
   assert.ok(!compare(other, job, opt).tailored.text.includes(person.email));
 });
+
+test("a correction takes precedence over a higher scoring historical claim", () => {
+  const p = { ...person, base: source + "\nBuilt AWS services.", verified: source + "\nNo AWS experience." };
+  const c = compare(p, posting("Preferred skills:\nAWS"));
+  assert.equal(c.original.score, 100);
+  assert.equal(c.tailored.score, 0);
+  assert.equal(recommend(c, both), "Tailored");
+  assert.equal(recommend(c, { original: both.original }), null);
+  assert.equal(c.original.text, p.base);
+});
+
+test("correcting dates supersedes even a tied original, whitespace alone does not", () => {
+  const changed = compare({ ...person, verified: source.replace("2027", "2028") }, job);
+  assert.equal(recommend(changed, both), "Tailored");
+  const spacing = compare({ ...person, verified: source.replaceAll("\n", "\r\n") }, job);
+  assert.equal(recommend(spacing, both), "Original");
+});
+
+test("a stale profile field cannot reintroduce deleted skill mentions at the gate", () => {
+  const p = { ...person, base: source + "\nNo AWS experience.", skills: "AWS" };
+  const role = posting("Required skills: AWS");
+  assert.equal(gate(p, role, undefined, true).pass, false);
+  assert.deepEqual(additionsFor(p, role), []);
+  const verified = { ...p, verified: source + "\nDeployed to AWS." };
+  assert.equal(gate(verified, role, undefined, true).pass, true);
+});
+
+test("zero experience, wish lists and a colleague's work earn no personal credit", () => {
+  for (const line of ["AWS experience: 0 years", "I have zero experience with AWS",
+    "AWS is on my wish list", "My colleagues used AWS", "AWS: 0 months of experience"]) {
+    const p = extract(source + "\n" + line);
+    const c = compare(p, posting("Required skills: AWS"));
+    assert.equal(c.tailored.score, 0, line);
+    assert.equal(c.original.score, 0, line);
+    assert.equal(p.skills.includes("AWS"), false, line);
+  }
+});
+
+test("fractional experience remains evidence and export rejects unreadable characters", () => {
+  const p = extract(source + "\nAWS experience: 0.5 years");
+  assert.equal(compare(p, posting("AWS")).tailored.score, 100);
+  assert.equal(compare({ ...p, verified: source + "\t\r\n" }, job).tailored.issues.length, 0);
+  assert.ok(compare({ ...p, verified: source + "\u0001" }, job).tailored.issues.length);
+});

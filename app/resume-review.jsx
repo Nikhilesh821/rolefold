@@ -112,6 +112,7 @@ function Editor({ job, profile, close }) {
           <strong>{!before || !after ? "Checking documents…" : choice ? "Recommended · " + choice : "Review needed"}</strong>
           <span>{tailored.score === null ? "The posting has no recognized skills to score." :
             "Skill coverage target 85% · " + (tailored.score >= 85 ? "Reached" : "Below target")}</span>
+          {original.superseded && <small>The original predates your verified edits. Only the updated draft can be recommended.</small>}
           {choice === "Original" && after?.blob && original.score === tailored.score &&
             <small>Equal coverage. The original wins a tie when both files pass.</small>}
           {gaps.length > 0 && <div>Missing in the draft — {gaps.join(", ")}</div>}

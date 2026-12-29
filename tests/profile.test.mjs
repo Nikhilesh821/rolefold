@@ -51,3 +51,11 @@ test("a new or unidentified résumé never inherits an earlier candidate's data"
   assert.equal(same.file, file);
   assert.equal(same.skills, "Python");
 });
+
+test("four-point and percentage grades are never imported as grades out of ten", () => {
+  for (const line of ["CGPA: 3.9/4", "CPI 3.6 out of 4.0", "CGPA: 9%", "CGPA: 8/12"]) {
+    assert.equal(extract(line).gpa, "", line);
+  }
+  assert.equal(extract("CGPA: 8.30 / 10").gpa, "8.30");
+  assert.equal(extract("CPI 10/10").gpa, "10");
+});

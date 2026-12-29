@@ -135,7 +135,7 @@ export function canAddEmail(profile) {
 
 function inspect(text, profile, job) {
   const issues = [];
-  if (text.trim().length < 40 || text.length > 60000 || /[\x00-\x08\x0b\x0c\x0e-\x1f�]/.test(text))
+  if (text.trim().length < 40 || text.length > 60000 || /[\p{Cc}�]/u.test(text.replace(/[\t\r\n]/g, "")))
     issues.push("Check the text length and unreadable characters in Profile.");
   const emails = text.toLowerCase().match(emailPattern) || [];
   if (profile.email && !emails.includes(profile.email.trim().toLowerCase()))
@@ -146,6 +146,9 @@ function inspect(text, profile, job) {
 
 export function compare(profile, job, options = defaults) {
   const original = inspect(profile.base || profile.verified, profile, job);
+  // Keep the benchmark for comparison, but never endorse claims the user corrected.
+  const normalized = (value) => value.trim().replace(/\r\n?/g, "\n");
+  original.superseded = normalized(original.text) !== normalized(profile.verified);
   const { text, changes, added } = draft(profile, job, options);
   const tailored = inspect(text, profile, job);
   // An automatic reordering must never turn a goal or denial into new evidence.
@@ -157,6 +160,6 @@ export function compare(profile, job, options = defaults) {
 }
 
 export function recommend({ original, tailored }, files) {
-  if (!files.original?.blob) return files.tailored?.blob ? "Tailored" : null;
+  if (original.superseded || !files.original?.blob) return files.tailored?.blob ? "Tailored" : null;
   return files.tailored?.blob && tailored.score > original.score ? "Tailored" : "Original";
 }

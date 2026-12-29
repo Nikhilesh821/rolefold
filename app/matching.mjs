@@ -22,8 +22,39 @@ function skillList(value) {
   return { either, keys: [...new Set(keys)] };
 }
 
+const yearWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const duration = /(?<![\d.])\b(\d{1,2}(?:\.\d+)?)\s*(?:\+|and above)?\s*(?:(?:to|[-–—])\s*\d+\s*)?(?:years?|yrs?)\b/gi;
+const experienceAfter = /^(?:of )?(?:(?:relevant|professional|industry|work|hands[- ]on|full[- ]time|software|engineering|management|development|prior|programming|commercial|related|practical|backend|frontend|technical|full[- ]stack) ){0,5}experience\b/i;
+const workDomain = /^(?:(?:of|in) (?:technical program management|project management|product management|pre[- ]?sales|software (?:testing|engineering|development)|data (?:engineering|analysis|science)|(?:backend|frontend|full[- ]stack) development)|(?:building|shipping|developing|testing) (?:production )?(?:software|applications|services))\b/i;
+const experienceBefore = /\bexperience\s*(?::|of|minimum of|at least)?$/i;
+const businessHistory = /\b(?:we have|our (?:company|firm|team) has|as a team|years? in business)\b/i;
+const alternativePath = /\bor\s+(?:(?:at least|minimum)\s+)?\d+\+?\s*(?:yrs?|years?)\b|\bor\b.*\b(?:degree|bachelor|master|phd)\b/i;
+
+// Recognize candidate requirements, never a bare time span. The gate can rule
+// out insufficient total experience but can't confirm domain expertise.
+function minimumExperience(clauses) {
+  for (const raw of clauses) {
+    const line = raw.replace(/\s+/g, " ").replace(
+      /\b[a-z]+(?=(?:\s+to\s+[a-z\d]+|[-–—][a-z\d]+)?\+? years?\b)/gi,
+      (word) => {
+        const value = yearWords.indexOf(word.toLowerCase());
+        return value < 0 ? word : String(value);
+      },
+    );
+    if (businessHistory.test(line) || alternativePath.test(line)) continue;
+    for (const hit of line.matchAll(duration)) {
+      const before = line.slice(0, hit.index).trim();
+      const after = line.slice(hit.index + hit[0].length).trim();
+      if (experienceAfter.test(after) || experienceBefore.test(before)) return hit[1];
+      if (/^(?:have|at least|minimum of|you have)?$/i.test(before) &&
+          workDomain.test(after))
+        return hit[1];
+    }
+  }
+}
+
 export function splitJobs(input) {
-  const pieces = input.replace(/&(?:amp;)?nbsp;/gi, " ").split(/\n|;|(?<=[.!?])\s+(?=[A-Z])/);
+  const pieces = input.replace(/&(?:amp;)?nbsp;/gi, " ").split(/\n|;|(?<=[.!?])\s+(?=[A-Za-z])/);
   const required = [], must = new Set(), alternatives = [];
   let optional = false, skillSection = false;
   for (const piece of pieces) {
@@ -36,7 +67,12 @@ export function splitJobs(input) {
     }
     // Split only independently qualified clauses, preserving comma-separated
     // skill lists, graduation years and alternatives.
-    const clauses = line.split(/,\s+(?=[^,]*\b(?:preferred|optional|is mandatory|is required|bonus|nice to have)\b)/i);
+    // Isolate independently qualified preferences without splitting "Java and Python".
+    // "Experience (preferred)" qualifies the experience itself and stays optional.
+    const independent = line
+      .replace(/\s+\(([^()]+\s+(?:preferred|optional|a plus))\)$/i, ", $1")
+      .replace(/\b(required|mandatory)\s+(?:and|but)\s+(?=[^,]+\b(?:preferred|optional|a plus)\b)/i, "$1, ");
+    const clauses = independent.split(/,\s+(?=[^,]*\b(?:preferred|optional|a plus|is mandatory|is required|bonus|nice to have)\b)/i);
     for (const clause of clauses) {
       const explicit = skillHeader.test(clause) || skillSuffix.test(clause);
       if ((optional && !explicit) || optionalText.test(clause)) {
@@ -57,13 +93,11 @@ export function splitJobs(input) {
     }
   }
   const text = required.join("\n");
-  // A degree or equivalent-experience path is not a universal minimum.
-  const experience = required.filter((line) =>
-    !/\bor\s+(?:(?:at least|minimum)\s+)?\d+\+?\s*(?:yrs?|years?)\b|\bor\b.*\b(?:degree|bachelor|master|phd)\b/i.test(line)
-  ).join("\n").match(
-    /(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:(?:to|[-–—])\s*\d+\s*)?(?:years?|yrs?)\b(?:\s+of)?\s+(?:(?:relevant|professional|industry|work|hands[- ]on|full[- ]time|software|engineering|management|development|prior|programming|commercial|related|practical) ){0,5}experience/i,
-  );
-  const batch = text.match(
+  const experience = minimumExperience(required);
+  // A year range can describe a single academic year or several accepted cohorts.
+  // Retain a manual check instead of treating one endpoint as the entire rule.
+  const yearRange = /\b20\d\d\s*(?:[-–—]|to)\s*20\d\d\b/i;
+  const batch = required.filter((line) => !yearRange.test(line)).join("\n").match(
     /(?:\b(?:batch|class) of\s+|\bgraduating in\s+)(20\d\d(?:\s*(?:,|\/|and|or|&)\s*20\d\d)*)\b|\b(20\d\d(?:\s*(?:,|\/|and|or|&)\s*20\d\d)*)\s+(?:graduates?|batch(?:es)?)\b/i,
   );
   const gpa = text.match(
@@ -71,7 +105,7 @@ export function splitJobs(input) {
   );
   return {
     exp:
-      experience?.[1] ??
+      experience ??
       (/\b(?:freshers (?:welcome|eligible|can apply)|no experience required)\b/i.test(
         text,
       )
@@ -150,8 +184,9 @@ export function prepareJob(raw) {
 // Index the first supporting line once per profile, independent of the number of jobs.
 export function profileIndex(profile) {
   const evidence = resumeEvidence(profile.verified);
-  const mentions = new Set(tags(profile.verified).map(norm));
-  if (/\bgo\b/i.test(profile.verified)) mentions.add("go");
+  const source = [profile.base, profile.verified].join("\n");
+  const mentions = new Set(tags(source).map(norm));
+  if (/\bgo\b/i.test(source)) mentions.add("go");
   // Old profiles may have automatically imported goals or negative claims.
   // Do not use the same unsupported mention as independent confirmation.
   const skills = new Set(list(profile.skills).map(norm).filter((key) => !mentions.has(key)));

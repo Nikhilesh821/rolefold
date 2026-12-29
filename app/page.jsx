@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Bookmark, BriefcaseBusiness, Check, ChevronLeft, ExternalLink,
   MapPin, RefreshCw, Search, SearchX, X,
@@ -18,6 +18,34 @@ import { BoardReport } from "./report.jsx";
 import "./jobs.css";
 
 const bookmarksKey = "rolefold.saved.v1";
+// Browsers notify other tabs of storage changes. Also notify this tab after a write.
+function subscribeToBookmarks(update) {
+  window.addEventListener("storage", update);
+  window.addEventListener("rolefold:bookmarks", update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener("rolefold:bookmarks", update);
+  };
+}
+
+function readBookmarks() {
+  try {
+    return localStorage.getItem(bookmarksKey) || "[]";
+  } catch {
+    return null;
+  }
+}
+
+function bookmarkIds(raw) {
+  try {
+    const ids = JSON.parse(raw);
+    if (Array.isArray(ids)) return ids.filter((id) => typeof id === "string");
+  } catch {
+    // Invalid storage should not stop discovery.
+  }
+  return [];
+}
+
 const defaults = { query: "", board: "", mode: "", sort: "", savedOnly: false, status: "" };
 
 function Details({ job, profile, saved, toggle, back, onConfirm }) {
@@ -55,8 +83,10 @@ export default function Jobs() {
   const [snapshot, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [saved, setSaved] = useState([]);
-  const [temporary, setTemporary] = useState(false);
+  const raw = useSyncExternalStore(subscribeToBookmarks, readBookmarks, () => "[]");
+  const [localOnly, setLocalOnly] = useState(null);
+  const saved = useMemo(() => localOnly ?? bookmarkIds(raw), [localOnly, raw]);
+  const temporary = raw === null || localOnly !== null;
   const [filters, setFilters] = useState(defaults);
   const [selected, select] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -97,15 +127,6 @@ export default function Jobs() {
       window.removeEventListener("storage", loadProfile);
       clearInterval(timer);
     };
-  }, []);
-
-  useEffect(() => {
-    try {
-      const ids = JSON.parse(localStorage.getItem(bookmarksKey) || "[]");
-      if (Array.isArray(ids)) setSaved(ids.filter((id) => typeof id === "string"));
-    } catch {
-      setTemporary(true);
-    }
   }, []);
 
   useEffect(() => {
@@ -172,13 +193,15 @@ export default function Jobs() {
   }
 
   function toggle(id) {
-    const next = saved.includes(id) ? saved.filter((key) => key !== id) : [...saved, id];
-    setSaved(next);
+    const current = localOnly ?? bookmarkIds(readBookmarks());
+    const next = current.includes(id) ? current.filter((key) => key !== id) : [...current, id];
     if (filters.savedOnly) select(null);
     try {
       localStorage.setItem(bookmarksKey, JSON.stringify(next));
+      setLocalOnly(null);
+      window.dispatchEvent(new Event("rolefold:bookmarks"));
     } catch {
-      setTemporary(true);
+      setLocalOnly(next);
     }
   }
 

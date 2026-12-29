@@ -42,22 +42,26 @@ function https(s) {
     return false;
   }
 }
+function listingIdentity(board, row) {
+  const ash = provider(board) === "Ashby";
+  const link = ash ? row.jobUrl || row.applyUrl : row.absolute_url;
+  const remoteId = ash
+    ? row.id || String(row.jobUrl || "").split("?")[0].split("/").filter(Boolean).at(-1)
+    : row.id;
+  if (typeof link !== "string" || !https(link) ||
+      !["string", "number"].includes(typeof remoteId) || !remoteId ||
+      !validId(board, String(remoteId))) return null;
+  return { link, remoteId };
+}
+
 export function normalize(board, j) {
   if (!Object.hasOwn(employers, board) || !j) return null;
   const ash = provider(board) === "Ashby";
   if (j.isListed === false || typeof j.title !== "string") return null;
   const city = ash ? indiaLocations(j) : indiaLocation(j.location?.name);
-  const link = ash ? j.jobUrl || j.applyUrl : j.absolute_url;
-  const remoteId = ash
-    ? j.id || String(j.jobUrl || "").split("?")[0].split("/").filter(Boolean).at(-1)
-    : j.id;
-  if (
-    !city ||
-    typeof link !== "string" || !https(link) ||
-    !["string", "number"].includes(typeof remoteId) || !remoteId ||
-    !validId(board, String(remoteId))
-  )
-    return null;
+  const identity = listingIdentity(board, j);
+  if (!city || !identity) return null;
+  const { link, remoteId } = identity;
   const title = clean(j.title).slice(0, 300);
   if (!relevantTitle(title)) return null;
   return {
@@ -107,6 +111,12 @@ export async function readSource(board, request = fetch) {
     throw Error("Invalid job records");
   const unique = new Map();
   for (const row of data.jobs) {
+    // A truncated or changed response is not evidence of a mass closure.
+    // Validate before filtering out unrelated roles and non-Indian locations.
+    if (row != null && row.isListed !== false &&
+        (typeof row.title !== "string" || !row.title.trim() || !listingIdentity(board, row))) {
+      throw Error("Invalid job record");
+    }
     const job = normalize(board, row);
     if (job) unique.set(job.id, job);
   }

@@ -1,13 +1,23 @@
+import { norm } from "./engine.mjs";
+
 const minute = 60_000;
+const maxCatalogAge = 36 * 60 * minute;
+
+export const refreshDue = (source, now) => !source.checked ||
+  now - source.checked >= (source.state === "ok" ? 10 : 1) * minute;
+
+export const sourceState = (source, now) =>
+  source.state === "ok" && now - source.success > maxCatalogAge ? "stale" : source.state;
+
 export const isCurrent = (job, now = Date.now()) =>
   !job.closed && !job.unavailable && Number.isFinite(job.checked) &&
-  job.checked > 0 && now - job.checked <= 36 * 60 * minute;
+  job.checked > 0 && now - job.checked <= maxCatalogAge;
 
 export function currentCatalog(data, now) {
   if (!data) return null;
   const jobs = data.jobs.filter((job) => isCurrent(job, now));
   const sources = data.sources.map((source) =>
-    source.state === "ok" && now - source.success > 36 * 60 * minute
+    sourceState(source, now) === "stale"
       ? { ...source, state: "stale", count: 0 } : source);
   return { ...data, jobs, sources, active: jobs.length,
     responded: sources.filter((source) => source.state === "ok").length };
@@ -21,9 +31,7 @@ export const timestamp = (value) => {
   return indiaTime.format(new Date(value)) + " IST";
 };
 export function needsRefresh(data, now = Date.now()) {
-  return data.sources.some((source) =>
-    !source.checked || now - source.checked >= (source.state === "ok" ? 10 : 1) * minute,
-  );
+  return data.sources.some((source) => refreshDue(source, now));
 }
 export function isNew(job, now = Date.now()) {
   return job.baseline === false && job.firstSeen > 0 && now - job.firstSeen < 48 * 60 * minute;
@@ -43,17 +51,15 @@ export const jobType = (job) => {
   if (/full[ -]?time/i.test(text)) return "Full-time";
   return "";
 };
-const normalize = (text) => text.toLowerCase()
-  .replace(/\bbangalore\b/g, "bengaluru").replace(/\bgurgaon\b/g, "gurugram");
 const updated = (job) => Date.parse(job.updated) || job.firstSeen || 0;
 
 export function filterJobs(jobs, { query = "", board, mode, savedOnly, sort, status }, saved = []) {
-  const terms = normalize(query).split(/\s+/).filter(Boolean);
+  const terms = norm(query).split(/\s+/).filter(Boolean);
   const seen = new Set(saved);
   return jobs.filter((job) => {
     if ((status && job.status !== status) || (savedOnly && !seen.has(job.id)) || (board && job.board !== board) ||
         (mode && workMode(job) !== mode)) return false;
-    const text = normalize([job.title, job.company, job.city, jobType(job),
+    const text = norm([job.title, job.company, job.city, jobType(job),
       workMode(job), job.description].join(" "));
     return terms.every((term) => text.includes(term));
   }).sort((a, b) =>

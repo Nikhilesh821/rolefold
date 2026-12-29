@@ -1,0 +1,10 @@
+{
+  "plugins": ["react", "unicorn", "typescript", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/jsx-key": "error"
+  }
+}

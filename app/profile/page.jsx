@@ -39,7 +39,11 @@ export default function ProfilePage() {
       }
       notify(profile ? "Profile saved in this browser." : "Profile and résumé cleared from this browser.");
       // Notify other tabs using only a revision number, never profile data.
-      try { localStorage.setItem("rolefold.profile.revision", String(record.revision)); } catch {}
+      try {
+        localStorage.setItem("rolefold.profile.revision", String(record.revision));
+      } catch {
+        notify((profile ? "Profile saved." : "Profile cleared.") + " Reload other tabs to see this change.");
+      }
     } catch (error) {
       notify(error?.message?.startsWith("Another tab") ? error.message :
         "Could not update the profile. Check your browser storage settings and retry.");

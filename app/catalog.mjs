@@ -1,4 +1,5 @@
 import { employers, provider } from "./boards.mjs";
+import { refreshDue, sourceState } from "./discovery.mjs";
 import { readSource } from "./sources.mjs";
 const empty = (board) => ({
   board,
@@ -10,7 +11,6 @@ const empty = (board) => ({
   removed: 0,
 });
 const table = Object.keys(employers);
-const minute = 60 * 1000;
 export function nextSnapshot(prev, results, now) {
   if (!results)
     return {
@@ -84,9 +84,7 @@ export async function refreshBoards(db, now = Date.now(), read = readSource) {
 }
 
 async function scan(db, now, read) {
-  const todo = loadBoards(db).filter((row) =>
-    !row.checked || now - row.checked >= (row.state === "ok" ? 10 * minute : minute),
-  );
+  const todo = loadBoards(db).filter((row) => refreshDue(row, now));
   const save = db.prepare(upsert);
   async function worker() {
     while (todo.length) {
@@ -113,8 +111,7 @@ export function catalog(rows, summary = false, now = Date.now()) {
   let count = 0;
   const jobs = [];
   const sources = rows.map((row) => {
-    const state = row.state === "ok" && now - row.success > 36 * 60 * minute
-      ? "stale" : row.state;
+    const state = sourceState(row, now);
     const available = state === "ok" ? row.jobs.length : 0;
     count += available;
     if (!summary && state === "ok") {

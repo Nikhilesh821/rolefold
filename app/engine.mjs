@@ -60,6 +60,13 @@ export function tags(text) {
     )
     .map(([name]) => name);
 }
+// Profile grades are on a ten-point scale. Never silently rescale another system.
+function gradeOnTen(text) {
+  const grade = text.match(/\b(?:cgpa|cpi)[\s:=-]*(10(?:\.0+)?|\d(?:\.\d+)?)\b\s*(?:(?:\/|out of)\s*(\d+(?:\.\d+)?)|(%))?/i);
+  if (!grade || grade[3] || (grade[2] && Number(grade[2]) !== 10)) return "";
+  return grade[1];
+}
+
 export function extract(s) {
   const email = s.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0] || "";
   const phone = s.match(/(?:\+91[ -]?)?\b[6-9](?:[ -]?\d){9}\b/)?.[0] || "";
@@ -71,7 +78,7 @@ export function extract(s) {
     phone,
     name: s.split("\n")[0].split(/[|•@]/)[0].slice(0, 65).trim(),
     skills: tags(s).filter((key) => evidence.has(key)).join(", "),
-    gpa: s.match(/(?:cgpa|cpi)[\s:=\-]*(\d(?:\.\d+)?|10)\b/i)?.[1] || "",
+    gpa: gradeOnTen(s),
     degree:
       s.match(/\b(?:B\.?\s?Tech|M\.?\s?Tech|B\.E\.|MCA|BCA|B\.Sc)\b/i)?.[0] ||
       "",
@@ -86,10 +93,14 @@ function goSkill(text) {
 // Do not let a keyword in a goal, denial or team-only claim become personal evidence.
 // Ambiguous sentences can be clarified in the verified text before saving.
 const uncertain = /\b(?:no|not|without|never|lack(?:s|ing)?|unfamiliar|none|haven['’]t|didn['’]t|don['’]t|studying|yet to|intend to|planning to|would like to|hoping to|aiming to|wish to|eager to|want to|will (?:use|study|explore)|beginning to learn|(?:want|plan|hope|intend|aim)(?:s|ning)? to (?:learn|study|use)|interested in|next semester|not yet|will learn|aspiring to|team (?:used|uses))\b|\blearning\b(?!\s+(?:model|algorithm|system|pipeline)s?\b)/i;
+const noExperience = /\b(?:zero|0(?:\.0+)?)\s+(?:(?:years?|months?|yrs?)\s+(?:of\s+)?)?(?:hands[- ]on\s+)?experience\b|\bexperience\s*[:=-]?\s*(?:zero|0(?:\.0+)?)(?!\.\d)\s*(?:years?|months?|yrs?)?\b/i;
+const indirect = /\bwish\s*list\b|\b(?:my |our )?(?:colleagues?|teammates?|coworkers?) (?:used|use|uses|built|developed|managed|deployed)\b/i;
+
 export function supports(line, key) {
   const value = line.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+/gi, " ");
   return value.split(/[.;!?]\s+/).some((part) =>
     has(part, key) && (norm(key) !== "go" || goSkill(part)) &&
+    !noExperience.test(part) && !indirect.test(part) &&
     !uncertain.test(part.replace(/\b(?:machine|deep|reinforcement) learning\b/gi, "ML")),
   );
 }

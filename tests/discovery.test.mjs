@@ -239,3 +239,30 @@ test("an open tab hides expired listings and updates board counts even without a
   assert.equal(stale.active, 0);
   assert.equal(data.active, 1);
 });
+
+test("a malformed feed cannot close every job or reset its first-seen date", async (t) => {
+  const db = database(t);
+  const initial = listing(first);
+  await refreshBoards(db, now, initial);
+  const broken = async (board) => board === "stripe"
+    ? readSource(board, async () => Response.json({ jobs: [{ title: "Software Engineer" }] }))
+    : initial(board);
+  const [row] = await refreshBoards(db, now + hour, broken);
+  assert.equal(row.state, "unavailable");
+  assert.equal(row.removed, 0);
+  assert.equal(row.success, now);
+  const [recovered] = await refreshBoards(db, now + hour + minute, initial);
+  assert.equal(recovered.jobs[0].firstSeen, now);
+  assert.equal(recovered.added, 0);
+  const foreign = await readSource("stripe", async () => Response.json({
+    jobs: [{ ...gh, location: { name: "Toronto, Canada" } }],
+  }));
+  assert.deepEqual(foreign.jobs, []);
+});
+
+test("a partial response missing a listing identifier cannot retire that listing", async () => {
+  await assert.rejects(readSource("stripe", async () =>
+    Response.json({ jobs: [gh, { ...gh, id: undefined }] })), /Invalid job/);
+  await assert.rejects(readSource("certa", async () =>
+    Response.json({ jobs: [{ ...ash, jobUrl: undefined }] })), /Invalid job/);
+});

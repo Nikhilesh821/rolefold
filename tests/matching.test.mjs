@@ -180,3 +180,66 @@ test("strict locations use whole cities, retain aliases and allow multiple locat
   assert.equal(rank(prefs, { city: "Noida (Hybrid), India" }), 0);
   assert.equal(rank(prefs, { city: "Pune / Gurugram, India" }), 1);
 });
+
+test("a separate preference cannot cancel a mandatory experience threshold", () => {
+  for (const [d, minimum] of [
+    ["5+ years of experience required and Java preferred", "5"],
+    ["At least 4 years of experience required (Python preferred)", "4"],
+    ["3 years of experience required. python preferred.", "3"],
+    ["3-5 years of experience (MBA preferred)", "3"],
+  ]) {
+    const role = job(d);
+    assert.equal(role.exp, minimum, d);
+    assert.equal(gate(p, role, undefined, true).pass, false, d);
+  }
+  for (const d of ["3 years of experience preferred", "5 years of experience (preferred)",
+    "Java and 3 years of experience preferred", "Up to 4 years of experience"]) {
+    assert.equal(job(d).exp, "", d);
+  }
+});
+
+test("an ambiguous graduation year range stays in review instead of rejecting the second year", () => {
+  for (const d of ["Class of 2026-2027", "Batch of 2026 – 2028", "Graduating in 2026 to 2027",
+    "2026–2027 graduates"]) {
+    const role = job(d);
+    const result = gate(p, role);
+    assert.equal(result.pass, false);
+    assert.equal(result.fail.length, 0, d);
+    assert.equal(result.canConfirm, true);
+  }
+  assert.equal(job("Class of 2026 or 2027").years, "2026, 2027");
+  assert.equal(gate(p, job("Class of 2026")).fail.length, 1);
+});
+
+test("recognized experience wording in employer listings cannot be waived by review", () => {
+  const examples = [
+    ["7+ years of backend experience, including 2 years as a lead", "7"],
+    ["Experience: 3+ years in customer delivery", "3"],
+    ["10 and above years in presales", "10"],
+    ["5+ years of technical program management with 3+ years in data operations", "5"],
+    ["Three+ years of experience in research", "3"],
+    ["Five to seven years of hands-on experience designing products", "5"],
+    ["6+ years in software testing", "6"],
+    ["Have 3–6&nbsp;years shipping software as an engineer", "3"],
+    ["Industry experience of 2+ years in technical work", "2"],
+  ];
+  for (const [description, expected] of examples) {
+    const role = job(description);
+    assert.equal(role.exp, expected, description);
+    assert.equal(gate(p, role, undefined, true).pass, false);
+    assert.equal(gate({ ...p, exp: expected }, role).pass, false);
+  }
+});
+
+test("company age, alternatives, optional and maximum years stay outside the minimum", () => {
+  for (const description of [
+    "Our firm has 20 years in business.",
+    "We have 10 years of backend experience as a team.",
+    "Our company has 8 years of industry experience.",
+    "Preferred qualifications\nThree+ years of backend experience",
+    "Experience: up to 4 years",
+    "3+ years of backend experience or an equivalent degree",
+    "MBA or 5 years of software experience",
+    "Experience: 3 years preferred",
+  ]) assert.equal(job(description).exp, "", description);
+});
