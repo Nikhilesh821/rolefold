@@ -1,4 +1,6 @@
 "use client";
+import { MailReview } from "../mail-review.jsx";
+import { undoMail } from "../mail-status.mjs";
 import Link from "next/link";
 import { useState } from "react";
 import { Download, ExternalLink } from "lucide-react";
@@ -44,6 +46,8 @@ function Application({ app, change, busy }) {
         <button className="primary" disabled={busy || !next || (!app.applied && next === "Applied" && !confirmedSent)}
           onClick={() => change((apps) => apps.map((a) => a.job.id === job.id ?
             changeOutcome(a, next, { attested: confirmedSent }) : a))}>Save status</button>
+        {app.timeline.at(-1)?.mailKey && <button disabled={busy}
+          onClick={() => change((apps) => apps.map((a) => a.job.id === job.id ? undoMail(a) : a))}>Undo email update</button>}
         <button disabled={busy} onClick={() => {
           if (window.confirm("Delete the local packet and its history? This cannot withdraw an application."))
             change((apps) => apps.filter((a) => a.job.id !== job.id));
@@ -59,6 +63,7 @@ export default function Applications() {
     <div className="title"><h1>Applications</h1></div>
     <p>Prepared packets stay on this device. Only mark Applied after submitting at the employer site.</p>
     {error && <p role="alert">{error}</p>}
+    {!!apps.length && <MailReview {...{ apps, change, busy }} />}
     {!ready ? <p>Loading…</p> : !apps.length ?
       <p className="panel block">No packets yet. Select an eligible job, then Tailor résumé and Review application packet. <Link href="/">Find jobs</Link></p> :
       <div className="records">{apps.map((app) =>
