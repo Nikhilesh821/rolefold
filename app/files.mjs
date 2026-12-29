@@ -1,3 +1,5 @@
+import { deriveKey, randomSalt, seal, unseal } from "./vault.mjs";
+
 export async function readFile(file) {
   if (file.size > 5 * 1024 * 1024) throw Error("Choose a file under 5 MB.");
   let text = "";
@@ -52,67 +54,125 @@ export async function readFile(file) {
     throw Error("Text could not be read reliably. Paste your resume instead.");
   return text;
 }
-// A revision-only record survives deletion, so an older tab cannot restore a
-// cleared résumé. Compare and write in the same IndexedDB transaction.
-export function storage(key, profile, expectedRevision, transform) {
+
+let session = null;
+export const protectedMode = () => !!session;
+export function lock() { session = null; }
+export const bookmarkKey = "rolefold.saved.v1";
+
+// Keep the compare and write together. Expensive file conversion and encryption
+// run outside IndexedDB transactions, which can auto-close between awaits.
+function exchange(key, expected, next, migrate) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("rolefold-v1", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("workspaces");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const writing = profile !== undefined || !!transform;
-      const tx = db.transaction("workspaces", writing ? "readwrite" : "readonly");
+      const tx = db.transaction("workspaces", next ? "readwrite" : "readonly");
       const store = tx.objectStore("workspaces");
       const req = store.get(key);
-      let next, conflict = false, failure;
-      if (writing) req.onsuccess = () => {
-        const revision = req.result?.revision ?? 0;
-        if (revision !== expectedRevision) {
-          conflict = true;
-          tx.abort();
-          return;
-        }
-        next = { ...req.result, revision: revision + 1 };
-        if (transform) {
-          try {
-            if (!next.p) throw Error("Save your profile first.");
-            next.apps = transform(next.apps || []);
-          } catch (error) {
-            failure = error;
-            tx.abort();
-            return;
-          }
-        } else if (profile === null) {
-          delete next.p;
-          delete next.apps;
-        } else if (next.apps?.length && next.p?.email.toLowerCase() !== profile.email.toLowerCase()) {
-          failure = Error("Download your packets and clear the old profile before switching email.");
-          tx.abort();
-          return;
-        } else next.p = profile;
-        store.put(next, key);
+      let conflict = false;
+      function cancel() { conflict = true; tx.abort(); }
+      if (next) req.onsuccess = () => {
+        if ((req.result?.revision ?? 0) !== expected || req.result?.locked) return cancel();
+        if (migrate !== undefined) {
+          const legacy = store.get("personal");
+          legacy.onsuccess = () => {
+            if ((legacy.result?.revision ?? 0) !== migrate || legacy.result?.locked) return cancel();
+            store.put({ locked: true, revision: migrate + 1 }, "personal");
+            store.add(next, key);
+          };
+        } else store.put(next, key);
       };
-      tx.oncomplete = () => {
-        db.close();
-        resolve(writing ? next : req.result);
-      };
+      tx.oncomplete = () => { db.close(); resolve(next || req.result); };
       tx.onabort = () => {
         db.close();
-        reject(conflict
-          ? new Error("Another tab changed the profile. Reload before saving.")
-          : failure || tx.error);
+        reject(conflict ? Error("Another tab changed the profile. Reload before saving.") : tx.error);
       };
     };
   });
 }
 
-export async function updateApps(revision, transform) {
-  const record = await storage("personal", undefined, revision, transform);
-  try {
-    localStorage.setItem("rolefold.profile.revision", String(record.revision));
-  } catch {
-    // A revision check still prevents a conflicting save in another tab.
+export async function requiresUnlock() {
+  return !!(await exchange("personal"))?.locked;
+}
+
+export async function enterVault(alias, passphrase, create) {
+  if (session) throw Error("Lock the current workspace first.");
+  const name = "vault:" + alias.trim().toLowerCase();
+  if (!/^[a-z0-9_-]{2,40}$/.test(name.slice(6))) throw Error("Use a short alias of letters, digits, hyphens or underscores.");
+  const existing = await exchange(name);
+  if (!!existing === create) throw Error("Check your local alias or choose another one.");
+  const salt = existing?.salt || randomSalt();
+  const candidate = { name, salt, key: await deriveKey(passphrase, salt) };
+  if (create) {
+    const legacy = await exchange("personal");
+    const migrate = !legacy?.locked;
+    const record = migrate ? { ...legacy, revision: 1 } : { revision: 1 };
+    if (migrate) {
+      const ids = JSON.parse(localStorage.getItem(bookmarkKey) || "[]");
+      record.saved = Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+    }
+    const envelope = await seal(record, candidate);
+    await unseal(envelope, candidate);
+    await exchange(name, 0, envelope, migrate ? legacy?.revision ?? 0 : undefined);
+    if (migrate) {
+      localStorage.removeItem(bookmarkKey);
+      localStorage.setItem("rolefold.lock", crypto.randomUUID());
+    }
+  } else {
+    try { await unseal(existing, candidate); }
+    catch { throw Error("Could not unlock. Check the alias and passphrase."); }
   }
-  return record;
+  session = candidate;
+}
+
+async function readCurrent(active) {
+  const raw = await exchange(active?.name || "personal");
+  if (raw?.locked) throw Error("Reload and unlock your workspace.");
+  const value = active ? await unseal(raw, active) : raw;
+  if (session !== active) throw Error("Workspace changed.");
+  return value;
+}
+
+async function commit(expected, transform) {
+  const active = session;
+  const previous = await readCurrent(active);
+  if ((previous?.revision ?? 0) !== expected) throw Error("Another tab changed the profile. Reload before saving.");
+  const next = { ...previous, revision: expected + 1 };
+  transform(next);
+  const data = active ? await seal(next, active) : next;
+  if (session !== active) throw Error("Workspace changed.");
+  await exchange(active?.name || "personal", expected, data);
+  try { localStorage.setItem("rolefold.profile.revision", crypto.randomUUID()); }
+  catch { /* The atomic revision check still protects other tabs. */ }
+  return next;
+}
+
+export async function storage(key, profile, revision) {
+  if (key !== "personal") throw Error("Unknown workspace.");
+  if (profile === undefined) return readCurrent(session);
+  return commit(revision, (next) => {
+    if (profile === null) {
+      delete next.p;
+      delete next.apps;
+    } else {
+      if (next.apps?.length && next.p?.email.toLowerCase() !== profile.email.toLowerCase())
+        throw Error("Download your packets and clear the old profile before switching email.");
+      next.p = profile;
+    }
+  });
+}
+
+export function updateApps(revision, transform) {
+  return commit(revision, (next) => {
+    if (!next.p) throw Error("Save your profile first.");
+    next.apps = transform(next.apps || []);
+  });
+}
+
+export function updateBookmarks(revision, saved) {
+  if (!session) throw Error("Unlock your workspace first.");
+  return commit(revision, (next) => { next.saved = saved; });
 }

@@ -1,3 +1,4 @@
+import { Workspace } from "./workspace.jsx";
 import "@fontsource-variable/inter";
 import "./globals.css";
 import { Navigation } from "./navigation.jsx";
@@ -9,7 +10,7 @@ export const metadata = {
 export default function Layout({ children }) {
   return (
     <html lang="en">
-      <body><Navigation />{children}</body>
+      <body><Workspace><Navigation />{children}</Workspace></body>
     </html>
   );
 }

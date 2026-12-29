@@ -10,14 +10,14 @@ import {
 } from "./discovery.mjs";
 import Link from "next/link";
 import { blank } from "./engine.mjs";
-import { storage } from "./files.mjs";
+import { storage, bookmarkKey, protectedMode, updateBookmarks } from "./files.mjs";
 import { prepareJob, screen } from "./matching.mjs";
 import { Eligibility, labels } from "./eligibility.jsx";
 import { ResumeReview } from "./resume-review.jsx";
 import { BoardReport } from "./report.jsx";
 import "./jobs.css";
 
-const bookmarksKey = "rolefold.saved.v1";
+
 // Browsers notify other tabs of storage changes. Also notify this tab after a write.
 function subscribeToBookmarks(update) {
   window.addEventListener("storage", update);
@@ -30,7 +30,8 @@ function subscribeToBookmarks(update) {
 
 function readBookmarks() {
   try {
-    return localStorage.getItem(bookmarksKey) || "[]";
+    if (protectedMode()) return "[]";
+    return localStorage.getItem(bookmarkKey) || "[]";
   } catch {
     return null;
   }
@@ -86,7 +87,9 @@ export default function Jobs() {
   const raw = useSyncExternalStore(subscribeToBookmarks, readBookmarks, () => "[]");
   const [localOnly, setLocalOnly] = useState(null);
   const saved = useMemo(() => localOnly ?? bookmarkIds(raw), [localOnly, raw]);
-  const temporary = raw === null || localOnly !== null;
+  const temporary = !protectedMode() && (raw === null || localOnly !== null);
+  const revision = useRef(0);
+  const [bookmarkError, warn] = useState("");
   const [filters, setFilters] = useState(defaults);
   const [selected, select] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -106,6 +109,8 @@ export default function Jobs() {
       try {
         const value = await storage("personal");
         if (!active || request !== read) return;
+        revision.current = value?.revision ?? 0;
+        if (protectedMode()) setLocalOnly(value?.saved || []);
         setProfile(value?.p?.verified ? { ...blank, ...value.p, revision: value.revision ?? 0 } : null);
         setProfileError(false);
       } catch {
@@ -192,12 +197,22 @@ export default function Jobs() {
     select(job.id);
   }
 
-  function toggle(id) {
+  async function toggle(id) {
     const current = localOnly ?? bookmarkIds(readBookmarks());
     const next = current.includes(id) ? current.filter((key) => key !== id) : [...current, id];
     if (filters.savedOnly) select(null);
+    if (protectedMode()) {
+      try {
+        const record = await updateBookmarks(revision.current, next);
+        revision.current = record.revision;
+        setLocalOnly(next);
+        setProfile((p) => p && { ...p, revision: record.revision });
+        warn("");
+      } catch { warn("Could not save bookmark. Reload and try again."); }
+      return;
+    }
     try {
-      localStorage.setItem(bookmarksKey, JSON.stringify(next));
+      localStorage.setItem(bookmarkKey, JSON.stringify(next));
       setLocalOnly(null);
       window.dispatchEvent(new Event("rolefold:bookmarks"));
     } catch {
@@ -259,6 +274,7 @@ export default function Jobs() {
         <p className="match-note">{profileError ? "Profile unavailable. Check your browser storage." :
           <><Link href="/profile">Save a profile</Link> to check eligibility and compare résumé skills.</>}</p>
       )}
+      {bookmarkError && <p role="alert">{bookmarkError}</p>}
       {temporary && <p role="status">Storage is unavailable. Bookmarks will last only in this tab.</p>}
       {error && <p className="warning" role="alert">Refresh failed. {data ? "Showing the last check." : "Please try again."}</p>}
       {data && !offline && profile !== undefined && (

@@ -38,12 +38,6 @@ export default function ProfilePage() {
         setReset((n) => n + 1);
       }
       notify(profile ? "Profile saved in this browser." : "Profile, résumé and applications cleared from this browser.");
-      // Notify other tabs using only a revision number, never profile data.
-      try {
-        localStorage.setItem("rolefold.profile.revision", String(record.revision));
-      } catch {
-        notify((profile ? "Profile saved." : "Profile cleared.") + " Reload other tabs to see this change.");
-      }
     } catch (error) {
       notify(/^(Another tab|Download your packets)/.test(error?.message) ? error.message :
         "Could not update the profile. Check your browser storage settings and retry.");

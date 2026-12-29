@@ -361,3 +361,7 @@ main [role="alert"] { color: #963d17; margin: 12px 0; }
 .mail-panel[open] > * + * { margin-top: 12px; }
 .mail-panel input[type="file"] { min-width: 0; max-width: 100%; }
 .mail-panel label, .mail-panel select { min-width: 0; }
+.privacy-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 16px; background: #efecff; color: #474368; font-size: .82rem; padding: 8px; }
+.privacy-bar button { color: #4831b8; font-size: inherit; text-decoration: underline; }
+.unlock { max-width: 500px; padding-top: 8vh; }
+.unlock h1 { font-size: 1.65rem; }
