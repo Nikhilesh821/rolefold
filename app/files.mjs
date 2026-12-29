@@ -54,18 +54,18 @@ export async function readFile(file) {
 }
 // A revision-only record survives deletion, so an older tab cannot restore a
 // cleared résumé. Compare and write in the same IndexedDB transaction.
-export function storage(key, profile, expectedRevision) {
+export function storage(key, profile, expectedRevision, transform) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("rolefold-v1", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("workspaces");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const writing = profile !== undefined;
+      const writing = profile !== undefined || !!transform;
       const tx = db.transaction("workspaces", writing ? "readwrite" : "readonly");
       const store = tx.objectStore("workspaces");
       const req = store.get(key);
-      let next, conflict = false;
+      let next, conflict = false, failure;
       if (writing) req.onsuccess = () => {
         const revision = req.result?.revision ?? 0;
         if (revision !== expectedRevision) {
@@ -74,8 +74,23 @@ export function storage(key, profile, expectedRevision) {
           return;
         }
         next = { ...req.result, revision: revision + 1 };
-        if (profile === null) delete next.p;
-        else next.p = profile;
+        if (transform) {
+          try {
+            if (!next.p) throw Error("Save your profile first.");
+            next.apps = transform(next.apps || []);
+          } catch (error) {
+            failure = error;
+            tx.abort();
+            return;
+          }
+        } else if (profile === null) {
+          delete next.p;
+          delete next.apps;
+        } else if (next.apps?.length && next.p?.email.toLowerCase() !== profile.email.toLowerCase()) {
+          failure = Error("Download your packets and clear the old profile before switching email.");
+          tx.abort();
+          return;
+        } else next.p = profile;
         store.put(next, key);
       };
       tx.oncomplete = () => {
@@ -86,8 +101,18 @@ export function storage(key, profile, expectedRevision) {
         db.close();
         reject(conflict
           ? new Error("Another tab changed the profile. Reload before saving.")
-          : tx.error);
+          : failure || tx.error);
       };
     };
   });
+}
+
+export async function updateApps(revision, transform) {
+  const record = await storage("personal", undefined, revision, transform);
+  try {
+    localStorage.setItem("rolefold.profile.revision", String(record.revision));
+  } catch {
+    // A revision check still prevents a conflicting save in another tab.
+  }
+  return record;
 }

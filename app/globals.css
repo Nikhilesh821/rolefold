@@ -343,3 +343,16 @@ pre {
   .nav .brand { font-size: 1.25rem; }
   .nav .brand img { width: 30px; height: 30px; }
 }
+
+.approval fieldset, .records { display: grid; gap: 16px; margin: 16px 0; min-width: 0; }
+.approval fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.records { grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); align-items: start; }
+.records article { overflow-wrap: anywhere; }
+.records summary { margin-bottom: 10px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+main [role="alert"] { color: #963d17; margin: 12px 0; }
+@media (max-width: 700px) {
+  .nav { flex-wrap: wrap; height: auto; gap: 8px; padding-block: 10px; }
+  .nav nav { flex-wrap: wrap; gap: 2px; }
+  .nav nav a { padding: 8px; font-size: .85rem; }
+}

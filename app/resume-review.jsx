@@ -1,3 +1,4 @@
+import { Approval } from "./approval.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, RotateCcw, X } from "lucide-react";
 import { storage } from "./files.mjs";
@@ -133,6 +134,7 @@ function Editor({ job, profile, close }) {
           <Version name="Original" version={original} file={before} onSave={save} format={format} />
           <Version name="Tailored" version={tailored} file={after} onSave={save} format="DOCX" />
         </div>
+        <Approval {...{ profile, job, comparison, before, after, choice }} />
         <small>Review both versions before use. Downloads stay on this device. Closing discards these draft choices and leaves Profile unchanged.</small>
       </div>
     </dialog>

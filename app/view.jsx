@@ -246,7 +246,7 @@ export function Profile({ initial, saving, save, notify }) {
             Verify and save
           </button>
           <button type="button" className="outline" onClick={() => {
-            if (window.confirm("Clear the saved profile, résumé and unsaved edits in this browser? Job bookmarks will remain.")) save(null);
+            if (window.confirm("Clear the saved profile, résumé, applications, packets and unsaved edits in this browser? Job bookmarks will remain.")) save(null);
           }}>Clear local profile</button>
         </fieldset>
       </form>
