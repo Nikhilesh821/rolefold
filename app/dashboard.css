@@ -1,0 +1,59 @@
+.progress { margin: 0 0 28px; }
+.plan-line, .progress h3, .activity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.plan-line { justify-content: space-between; flex-wrap: wrap; }
+.progress h2 { font-size: 1.2rem; }
+.progress .plan-line select { width: auto; min-height: 38px; padding: 7px 12px; font-size: .9rem; }
+.example-note { color: #50389e; margin: 12px 0; font-size: .93rem; }
+.measures { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin: 14px 0 12px; padding: 20px 0; }
+.measures > div { padding: 0 clamp(16px,2.3vw,30px); }
+.measures > div + div { border-left: 1px solid var(--line); }
+.measures span { font-size: .93rem; font-weight: 550; }
+.measures strong { display: block; font-size: 2rem; letter-spacing: -.04em; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.measures > div:nth-child(2) strong { color: var(--violet); }
+.progress small { font-size: .875rem; color: #5b6376; }
+.measure-help p { color: #51586a; font-size: .92rem; line-height: 1.6; margin: 8px 0 0; max-width: 87ch; }
+.action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; align-items: start; }
+.action-grid > section { padding: 20px 22px; min-width: 0; max-height: 380px; overflow-y: auto; }
+.progress h3 { font-size: 1.08rem; letter-spacing: -.02em; gap: 9px; padding-bottom: 13px; }
+.progress h3 svg { color: var(--violet); }
+.progress h3 span { margin-left: auto; color: #61687b; font-size: .9rem; letter-spacing: 0; font-weight: 500; }
+.action-grid p { color: #555d71; font-size: .93rem; max-width: 40ch; }
+.action-grid section > small { margin-top: 12px; }
+.activity { border-top: 1px solid var(--line); padding: 12px 0; }
+.activity-main { flex: 1; min-width: 0; display: grid; justify-content: start; text-align: left; gap: 2px; overflow-wrap: anywhere; }
+.activity-main strong { font-size: .98rem; }
+.activity-main span { font-size: .88rem; color: #5538c3; }
+.activity-main:hover strong { text-decoration: underline; }
+.activity-main .late-task { color: #a54117; }
+.activity .done { padding: 7px 10px; min-height: 38px; gap: 5px; }
+.activity .done svg { width: 16px; }
+.planner fieldset { border: 1px solid var(--line); padding: 14px; margin: 12px 0; min-width: 0; border-radius: 12px; }
+.planner legend { padding: 0 7px; color: #555d71; font-size: .9rem; }
+.planner fieldset .plan-line, .planner .add-round { margin-top: 12px; }
+.planner input { min-width: 0; }
+.planner .row { flex-wrap: wrap; }
+@media (max-width: 880px) {
+  .action-grid { grid-template-columns: 1fr; gap: 12px; }
+  .measures { grid-template-columns: 1fr 1fr; row-gap: 20px; }
+  .measures > div:nth-child(3) { border: 0; }
+}
+@media (max-width: 540px) {
+  .measures { padding: 16px 0; }
+  .measures > div { padding: 0 12px; }
+  .measures strong { font-size: 1.65rem; }
+  .measures span { font-size: .89rem; }
+  .action-grid > section { padding: 16px; }
+  .planner .fields { grid-template-columns: 1fr; }
+}
+.progress .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.progress .link { color: var(--violet); text-decoration: underline; }
+.progress .plan-dialog { width: min(550px, 94vw); padding: 24px; }
+.progress .planner { display: grid; gap: 14px; }
+.progress .planner .check { display: flex; gap: 8px; align-items: center; }
+.progress .planner .check input { width: auto; }
+.plan-list { margin-top: 20px; padding: 18px; }
+.plan-list .plan-line { margin-top: 12px; overflow-wrap: anywhere; }

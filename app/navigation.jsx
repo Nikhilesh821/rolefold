@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BriefcaseBusiness, UserRound, FolderOpen } from "lucide-react";
+import { ChartColumn, BriefcaseBusiness, UserRound, FolderOpen } from "lucide-react";
 
 export function Navigation() {
   const path = usePathname();
@@ -16,6 +16,9 @@ export function Navigation() {
           </Link>
           <Link href="/applications" aria-current={path === "/applications" ? "page" : undefined}>
             <FolderOpen />Applications
+          </Link>
+          <Link href="/dashboard" aria-current={path === "/dashboard" ? "page" : undefined}>
+            <ChartColumn />Dashboard
           </Link>
           <Link href="/profile" aria-current={path === "/profile" ? "page" : undefined}>
             <UserRound />Profile
