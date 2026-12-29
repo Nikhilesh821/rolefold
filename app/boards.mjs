@@ -1,7 +1,7 @@
 const greenhouse = {
   stripe: "Stripe",
   razorpaysoftwareprivatelimited: "Razorpay",
-  enterpret: "Enterpret",
+  hackerrank: "HackerRank",
   databricks: "Databricks",
   quberesearchandtechnologies: "Qube Research & Technologies",
   twilio: "Twilio",

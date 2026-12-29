@@ -27,8 +27,8 @@ export const list = (s) =>
 export const norm = (s) =>
   String(s || "")
     .toLowerCase()
-    .replace(/bangalore/g, "bengaluru")
-    .replace(/gurgaon/g, "gurugram")
+    .replace(/\bbangalore\b/g, "bengaluru")
+    .replace(/\bgurgaon\b/g, "gurugram")
     .replace(/\s+/g, " ")
     .trim();
 export const has = (s, t) =>
@@ -55,7 +55,8 @@ export function tags(text) {
   return terms
     .filter(
       ([name, pattern]) =>
-        value.includes(name.toLowerCase()) && pattern.test(value),
+        value.includes(name.toLowerCase()) && pattern.test(value) &&
+        (name !== "Go" || goSkill(text)),
     )
     .map(([name]) => name);
 }
@@ -76,19 +77,27 @@ export function extract(s) {
   };
 }
 
+// "Go" is also a common verb. Only credit a skill list or programming context.
+function goSkill(text) {
+  return /(?:^|[,;|•]|\b(?:skills|languages|stack)\s*:)\s*go\s*(?=$|[,;|•.])|\b(?:written in|built with|using|programming in|developed in)\s+go\b|\bgo\s+(?:developer|programming|language|engineer|services|microservices)\b/im.test(text);
+}
+
+// Do not let a keyword in a goal, denial or team-only claim become personal evidence.
+// Ambiguous sentences can be clarified in the verified text before saving.
+const uncertain = /\b(?:no|not|without|never|lack(?:s|ing)?|unfamiliar|none|haven['’]t|didn['’]t|don['’]t|studying|beginning to learn|(?:want|plan|hope|intend|aim)(?:s|ning)? to (?:learn|study|use)|interested in|next semester|not yet|will learn|aspiring to|team (?:used|uses))\b|\blearning\b(?!\s+(?:model|algorithm|system|pipeline)s?\b)/i;
 export function supports(line, key) {
   const value = line.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+/gi, " ");
-  if (!has(value, key)) return false;
-  return value.split(/[.;]\s+/).some((part) => {
-    if (!has(part, key)) return false;
-    const prefix = norm(part).split(norm(key))[0];
-    return (
-      !/\b(?:no|not|without|never|lack(?:ing)?|unfamiliar|plan to learn|interested in)\b/i.test(
-        prefix,
-      ) &&
-      !/(?:^|[,•:*-]\s*|\b(?:currently|still|am)\s+)learning\s+(?:to use\s+)?$/i.test(
-        prefix,
-      )
-    );
-  });
+  return value.split(/[.;!?]\s+/).some((part) =>
+    has(part, key) && (norm(key) !== "go" || goSkill(part)) &&
+    !uncertain.test(part.replace(/\b(?:machine|deep|reinforcement) learning\b/gi, "ML")),
+  );
+}
+
+// A new file or full paste starts a new candidate unless both identity fields match.
+// Never inherit an old file, inferred skills or dates from an unidentified candidate.
+export function replaceResume(previous, text, file) {
+  const next = extract(text);
+  const same = next.email && norm(next.email) === norm(previous.email) &&
+    next.name && norm(next.name) === norm(previous.name);
+  return { ...(same ? previous : blank), ...next, file };
 }

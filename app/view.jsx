@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check, ChevronDown, UploadCloud } from "lucide-react";
-import { extract } from "./engine.mjs";
+import { replaceResume } from "./engine.mjs";
 import { readFile } from "./files.mjs";
 
 export function Select({ value, onChange, options, label }) {
@@ -59,7 +59,7 @@ export function Input({
   );
 }
 
-export function Profile({ initial, save, notify }) {
+export function Profile({ initial, saving, save, notify }) {
   const [p, set] = useState(initial);
   const [loading, load] = useState(false);
   const f = { obj: p, set };
@@ -69,7 +69,7 @@ export function Profile({ initial, save, notify }) {
     load(true);
     try {
       const text = await readFile(file);
-      set((previous) => ({ ...previous, ...extract(text), file }));
+      set((previous) => replaceResume(previous, text, file));
       notify("Check the extracted text and profile before saving.");
     } catch (err) {
       notify(err.message || "Could not read this file.");
@@ -85,6 +85,7 @@ export function Profile({ initial, save, notify }) {
         className="profile"
         onSubmit={(e) => {
           e.preventDefault();
+          if (saving || loading) return;
           if (p.verified.trim().length < 40)
             return notify("Add at least 40 characters of resume text.");
           const fresh = { ...p, base: p.base || p.verified };
@@ -92,10 +93,10 @@ export function Profile({ initial, save, notify }) {
           save(fresh);
         }}
       >
-        <div className="panel block">
+        <fieldset className="panel block" disabled={saving || loading}>
           <h2>Base resume</h2>
           <p className="sub">
-            Your files stay in this browser. Upload a text-based PDF or DOCX, or paste your resume.
+            This profile is stored in this browser. Use a separate browser profile on a shared device. Replacing a résumé with a different name or email resets the candidate details and preferences.
           </p>
             <label className="drop">
               <UploadCloud />
@@ -113,6 +114,15 @@ export function Profile({ initial, save, notify }) {
             <textarea
               rows={14}
               value={p.verified}
+              onPaste={(e) => {
+                const field = e.currentTarget;
+                if (field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return;
+                const text = e.clipboardData.getData("text/plain").trim();
+                if (!text) return;
+                e.preventDefault();
+                set(replaceResume(p, text));
+                notify("Check the extracted text and profile before saving.");
+              }}
               onChange={(e) => set({ ...p, verified: e.target.value })}
               required
               placeholder="Paste your resume here"
@@ -141,10 +151,10 @@ export function Profile({ initial, save, notify }) {
             hint="Python, SQL, Git"
           />
           <small>
-            Only list skills you can demonstrate.
+            Review extracted skills. Clarify negative or ambiguous mentions in the résumé before relying on them.
           </small>
-        </div>
-        <div className="panel block">
+        </fieldset>
+        <fieldset className="panel block" disabled={saving || loading}>
           <h2>Candidate details</h2>
           <div className="fields">
             <Input {...f} k="name" label="Full name" required />
@@ -235,7 +245,10 @@ export function Profile({ initial, save, notify }) {
             <Check />
             Verify and save
           </button>
-        </div>
+          <button type="button" className="outline" onClick={() => {
+            if (window.confirm("Clear the saved profile, résumé and unsaved edits in this browser? Job bookmarks will remain.")) save(null);
+          }}>Clear local profile</button>
+        </fieldset>
       </form>
     </>
   );

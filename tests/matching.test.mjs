@@ -118,3 +118,65 @@ test("multiple thresholds cannot silently qualify someone on the first one alone
     "Class of 2027\nClass of 2028",
   ]) assert.equal(gate(p, job(description)).pass, false);
 });
+
+test("negative statements and learning goals never satisfy an AWS gate, including legacy imports", () => {
+  const role = job("Required skills: AWS");
+  for (const line of [
+    "AWS: no hands-on experience", "AWS is not a skill I have",
+    "I am learning Python and AWS", "Studying AWS next semester",
+    "Team used AWS, but I never did.", "I want to learn AWS.",
+  ]) {
+    const candidate = { ...blank, ...extract("Sample Developer\n" + line) };
+    assert.equal(candidate.skills, "", line);
+    assert.equal(match(profileIndex(candidate), role).score, 0, line);
+    assert.equal(gate({ ...candidate, skills: "AWS" }, role, undefined, true).pass, false, line);
+  }
+  const pos = extract("Sample Developer\nBuilt an AWS service. No Azure experience.");
+  assert.equal(match(profileIndex(pos), role).score, 100);
+});
+
+test("distinguishes Go from ordinary prose and preserves machine learning evidence", () => {
+  assert.equal(extract("I helped the launch go smoothly.").skills, "");
+  assert.equal(extract("Skills: Go, Python").skills, "Python, Go");
+  assert.equal(extract("Built with Go").skills, "Go");
+  assert.match(extract("Trained a machine learning model using Python.").skills, /Machine learning/);
+});
+
+test("keeps mandatory clauses independent from preferred skills and unrelated alternatives", () => {
+  const role = job("5+ years of experience required, Java preferred.");
+  assert.equal(role.exp, "5");
+  assert.equal(role.must, "");
+  assert.equal(gate(p, role, undefined, true).pass, false);
+  assert.equal(splitJobs("12+ years of professional experience in software or infrastructure engineering").exp, "12");
+  assert.equal(splitJobs("A degree or 3 years of experience").exp, "");
+  assert.equal(splitJobs("Preferred qualifications:\nProficiency in Ruby\nRequired skills:\nPython\nSQL").must, "Python, SQL");
+  assert.equal(splitJobs("Proficiency in SQL (advanced), Python and git (intermediate)&nbsp;").must, "SQL, Python, Git");
+});
+
+test("alternatives count once and cannot hide an independent mandatory skill", () => {
+  const role = job("Required skills: Java or Python, SQL is mandatory.");
+  assert.equal(role.must, "SQL");
+  assert.deepEqual(role.alternatives, [["Java", "Python"]]);
+  assert.equal(match(profileIndex(p), role).score, 100);
+  const only = (text) => gate({ ...blank, verified: text }, role, undefined, true);
+  assert.deepEqual(only("Java").missing, ["SQL skill evidence"]);
+  assert.deepEqual(only("SQL").missing, ["Java or Python skill evidence"]);
+  assert.equal(only("Python, SQL").pass, true);
+  assert.equal(match(profileIndex({ verified: "Java, Python" }), role).score, 50);
+  assert.equal(splitJobs("Required skills: CI/CD, SQL").must, "CI/CD, SQL");
+});
+
+test("automatically checks only fully understood structured skill lists", () => {
+  assert.equal(gate(p, job("Freshers welcome\nRequired skills: Python or Java")).pass, true);
+  assert.equal(gate(p, job("Freshers welcome\nRequired skills: Rust or Go")).pass, false);
+  for (const skills of ["Python or Java, SQL", "Python or another language", "Java and Python or SQL"])
+    assert.equal(gate(p, job("Freshers welcome\nRequired skills: " + skills)).pass, false);
+});
+
+test("strict locations use whole cities, retain aliases and allow multiple locations", () => {
+  const prefs = { ...p, strict: true, cities: "Noida, Gurgaon, Mumbai" };
+  for (const city of ["Greater Noida, India", "Navi Mumbai, India", "Noida Extension"])
+    assert.equal(gate(prefs, { ...structured, city }).pass, false, city);
+  assert.equal(rank(prefs, { city: "Noida (Hybrid), India" }), 0);
+  assert.equal(rank(prefs, { city: "Pune / Gurugram, India" }), 1);
+});

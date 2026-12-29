@@ -6,7 +6,7 @@ import {
   MapPin, RefreshCw, Search, SearchX, X,
 } from "lucide-react";
 import {
-  fetchCatalog, filterJobs, isNew, jobType, needsRefresh, timestamp, workMode,
+  currentCatalog, fetchCatalog, filterJobs, isCurrent, isNew, jobType, needsRefresh, timestamp, workMode,
 } from "./discovery.mjs";
 import Link from "next/link";
 import { blank } from "./engine.mjs";
@@ -40,7 +40,7 @@ function Details({ job, saved, toggle, back, onConfirm }) {
         <a className="primary" href={job.link} target="_blank" rel="noopener noreferrer">
           View posting <ExternalLink />
         </a>
-        <small>{timestamp(job.updated) ? "Updated " + timestamp(job.updated) : "Checked " + timestamp(job.checked)}</small>
+        <small>Board checked {timestamp(job.checked)}. Verify availability on the employer site.</small>
       </div>
       {job.checks && <Eligibility key={job.id} job={job} onConfirm={onConfirm} />}
       <h3>About the role</h3>
@@ -50,7 +50,7 @@ function Details({ job, saved, toggle, back, onConfirm }) {
 }
 
 export default function Jobs() {
-  const [data, setData] = useState(null);
+  const [snapshot, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [saved, setSaved] = useState([]);
@@ -67,13 +67,34 @@ export default function Jobs() {
 
   useEffect(() => {
     let active = true;
-    storage("personal").then((value) => {
-      if (active) setProfile(value?.p?.verified ? { ...blank, ...value.p } : null);
-    }).catch(() => {
-      if (active) { setProfileError(true); setProfile(null); }
-    });
+    let read = 0;
+    async function loadProfile(event) {
+      if (event?.type === "storage" && event.key !== "rolefold.profile.revision") return;
+      const request = ++read;
+      try {
+        const value = await storage("personal");
+        if (!active || request !== read) return;
+        setProfile(value?.p?.verified ? { ...blank, ...value.p } : null);
+        setProfileError(false);
+      } catch {
+        if (!active || request !== read) return;
+        setProfileError(true);
+        setProfile(null);
+      }
+      setConfirmations(new Set());
+      if (event) {
+        setFilters(defaults);
+        select(null);
+      }
+    }
+    loadProfile();
+    window.addEventListener("storage", loadProfile);
     const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false;
+      window.removeEventListener("storage", loadProfile);
+      clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -114,17 +135,16 @@ export default function Jobs() {
     return () => controller.abort();
   }, [attempt]);
 
+  const data = useMemo(() => currentCatalog(snapshot, now), [snapshot, now]);
   const prepared = useMemo(() => {
-    if (!data || profile === undefined) return [];
-    return profile ? data.jobs.map(prepareJob) : data.jobs;
-  }, [data, profile]);
-  const screened = useMemo(() => screen(prepared, profile, confirmations, now),
+    if (!snapshot || profile === undefined) return [];
+    return profile ? snapshot.jobs.map(prepareJob) : snapshot.jobs;
+  }, [snapshot, profile]);
+  const screened = useMemo(() => screen(prepared.filter((j) => isCurrent(j, now)), profile, confirmations, now),
     [prepared, profile, confirmations, now]);
   const counts = { eligible: 0, review: 0, excluded: 0 };
   if (profile) for (const row of screened) counts[row.status]++;
-  const status = profile && !filters.savedOnly
-    ? filters.status || (counts.eligible ? "eligible" : counts.review ? "review" : "eligible")
-    : "";
+  const status = profile && !filters.savedOnly ? filters.status || "eligible" : "";
   const sort = filters.sort || (profile ? "best" : "recent");
   const visible = useMemo(() => filterJobs(screened, { ...filters, sort, status }, saved),
     [screened, filters, sort, status, saved]);
@@ -140,6 +160,7 @@ export default function Jobs() {
 
   function confirmJob() {
     const original = prepared.find((row) => row.id === job.id);
+    if (!original || !isCurrent(original)) { setNow(Date.now()); return; }
     const next = new Set(confirmations);
     if (next.has(original)) next.delete(original);
     else next.add(original);
@@ -267,7 +288,10 @@ export default function Jobs() {
             : filters.savedOnly && !bookmarked ? <><h2>No saved openings</h2><p>Bookmark an active job to find it here.</p>
                 <button className="outline" onClick={() => change(defaults)}>Browse all jobs</button></>
             : status && !counts[status] ? <><h2>No jobs in “{labels[status]}”</h2>
-                <p>Check another category or <Link href="/profile">review your profile</Link>.</p></>
+                {status === "eligible" && counts.review > 0 ?
+                  <button className="outline" onClick={() => change({ status: "review" })}>
+                    Review requirements for {counts.review} {counts.review === 1 ? "job" : "jobs"}
+                  </button> : <p>Check another category or <Link href="/profile">review your profile</Link>.</p>}</>
             : <><h2>No jobs match these filters</h2>
                 <button className="outline" onClick={() => change(defaults)}><X />Clear filters</button></>}
         </div>

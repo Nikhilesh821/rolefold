@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blank, extract, tags } from "../app/engine.mjs";
+import { blank, extract, replaceResume, tags } from "../app/engine.mjs";
 import { readFile } from "../app/files.mjs";
 
 test("a fresh profile contains no contact details or resume", () => {
@@ -31,4 +31,23 @@ test("file reader rejects oversized documents before reading them", async () => 
 
 test("file reader rejects unsupported types", async () => {
   await assert.rejects(readFile({ name: "sample.exe", size: 5 }), /PDF or DOCX/);
+});
+
+test("a new or unidentified résumé never inherits an earlier candidate's data", () => {
+  const previous = { ...blank, ...extract("First Student\nfirst@example.invalid\nSQL"),
+    year: "2025", exp: "3", cities: "Pune", start: "2026-02-02", file: {}, school: "Old college" };
+  for (const text of ["Other Student\nother@example.invalid\nPython", "First Student\nPython",
+    "Other Student\nfirst@example.invalid\nPython", "First Student\nother@example.invalid\nPython"]) {
+    const next = replaceResume(previous, text);
+    assert.equal(next.base, text);
+    assert.equal(next.skills, "Python");
+    assert.equal(next.file, undefined);
+    assert.equal(next.school, undefined);
+    for (const field of ["year", "exp", "cities", "start"]) assert.equal(next[field], "");
+  }
+  const file = { name: "updated.pdf" };
+  const same = replaceResume(previous, "First Student\nFIRST@example.invalid\nPython", file);
+  assert.equal(same.year, "2025");
+  assert.equal(same.file, file);
+  assert.equal(same.skills, "Python");
 });

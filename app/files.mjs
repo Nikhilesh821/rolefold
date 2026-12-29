@@ -52,26 +52,41 @@ export async function readFile(file) {
     throw Error("Text could not be read reliably. Paste your resume instead.");
   return text;
 }
-export function storage(key, value) {
+// A revision-only record survives deletion, so an older tab cannot restore a
+// cleared résumé. Compare and write in the same IndexedDB transaction.
+export function storage(key, profile, expectedRevision) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("rolefold-v1", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("workspaces");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
-      const db = open.result,
-        tx = db.transaction(
-          "workspaces",
-          value === undefined ? "readonly" : "readwrite",
-        ),
-        os = tx.objectStore("workspaces");
-      const req = value === undefined ? os.get(key) : os.put(value, key);
+      const db = open.result;
+      const writing = profile !== undefined;
+      const tx = db.transaction("workspaces", writing ? "readwrite" : "readonly");
+      const store = tx.objectStore("workspaces");
+      const req = store.get(key);
+      let next, conflict = false;
+      if (writing) req.onsuccess = () => {
+        const revision = req.result?.revision ?? 0;
+        if (revision !== expectedRevision) {
+          conflict = true;
+          tx.abort();
+          return;
+        }
+        next = { ...req.result, revision: revision + 1 };
+        if (profile === null) delete next.p;
+        else next.p = profile;
+        store.put(next, key);
+      };
       tx.oncomplete = () => {
         db.close();
-        resolve(req.result);
+        resolve(writing ? next : req.result);
       };
       tx.onabort = () => {
         db.close();
-        reject(tx.error);
+        reject(conflict
+          ? new Error("Another tab changed the profile. Reload before saving.")
+          : tx.error);
       };
     };
   });

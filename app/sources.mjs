@@ -1,6 +1,5 @@
 import { employers, provider } from "./boards.mjs";
-const regions =
-  /\b(india|bengaluru|bangalore|hyderabad|pune|gurgaon|gurugram|noida|mumbai|delhi|chennai|kolkata|ahmedabad|kochi|chandigarh|jaipur|thiruvananthapuram|indore|coimbatore)\b/i;
+import { indiaLocation } from "./locations.mjs";
 const tech =
   /engineer|developer|scientist|software|\b(?:sde|swe|devops|data|cloud|security|ai|ml|programmer|qa|sre|backend|frontend|technical analyst|technical research analyst|business intelligence|business analyst|systems? analyst|it analyst|analytics|machine learning|solutions architect)\b|full[ -]stack/i;
 const unrelated =
@@ -29,13 +28,9 @@ function indiaLocations(j) {
   ];
   return [
     ...new Set(
-      choices
-        .filter(
-          (x) =>
-            regions.test(x?.location) ||
-            /^(?:india|in)$/i.test(x?.address?.addressCountry),
-        )
-        .map((x) => regions.test(x.location) ? x.location : [x.location || x.address?.addressLocality, "India"].filter(Boolean).join(", ")),
+      choices.map((x) => indiaLocation(
+        x?.location || x?.address?.addressLocality, x?.address?.addressCountry,
+      )).filter(Boolean),
     ),
   ].join(" / ");
 }
@@ -51,13 +46,13 @@ export function normalize(board, j) {
   if (!Object.hasOwn(employers, board) || !j) return null;
   const ash = provider(board) === "Ashby";
   if (j.isListed === false || typeof j.title !== "string") return null;
-  const city = ash ? indiaLocations(j) : j.location?.name;
+  const city = ash ? indiaLocations(j) : indiaLocation(j.location?.name);
   const link = ash ? j.jobUrl || j.applyUrl : j.absolute_url;
   const remoteId = ash
     ? j.id || String(j.jobUrl || "").split("?")[0].split("/").filter(Boolean).at(-1)
     : j.id;
   if (
-    typeof city !== "string" || !regions.test(city) ||
+    !city ||
     typeof link !== "string" || !https(link) ||
     !["string", "number"].includes(typeof remoteId) || !remoteId ||
     !validId(board, String(remoteId))

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { employers, provider } from "../app/boards.mjs";
 import { initialize, catalog, loadBoards, refreshBoards } from "../app/catalog.mjs";
 import { normalize, readSource } from "../app/sources.mjs";
-import { fetchCatalog, filterJobs, isNew, jobType, needsRefresh, workMode } from "../app/discovery.mjs";
+import { currentCatalog, fetchCatalog, filterJobs, isNew, jobType, needsRefresh, workMode } from "../app/discovery.mjs";
 import { GET, POST } from "../app/api/discovery/route.js";
 
 const now = Date.UTC(2026, 4, 10);
@@ -219,4 +219,23 @@ test("browser requests only public listings, sends no profile or search terms, a
   assert.equal((await fetchCatalog(true, undefined, fake)).active, 0);
   await assert.rejects(fetchCatalog(false, undefined, async () =>
     Response.json({ sources: [], jobs: [], active: 1 })), /Incomplete/);
+});
+
+test("discovery respects country data, explicit India exclusions and valid secondary locations", () => {
+  for (const name of ["Remote excluding India", "Delhi, Ontario", "Hyderabad, Pakistan", "Outside India"])
+    assert.equal(normalize("stripe", { ...gh, location: { name } }), null, name);
+  const foreign = { ...ash, location: "Delhi", address: { postalAddress: { addressCountry: "CA" } } };
+  assert.equal(normalize("certa", { ...foreign, secondaryLocations: [] }), null);
+  assert.equal(normalize("certa", foreign).city, "Gurgaon");
+});
+
+test("an open tab hides expired listings and updates board counts even without a profile", () => {
+  const data = { active: 1, responded: 1, sources: [{state:"ok", success:now, count:1}],
+    jobs: [{ ...first, checked: now }] };
+  assert.equal(currentCatalog(data, now + 36 * hour).active, 1);
+  const stale = currentCatalog(data, now + 36 * hour + 1);
+  assert.equal(stale.responded, 0);
+  assert.equal(stale.sources[0].state, "stale");
+  assert.equal(stale.active, 0);
+  assert.equal(data.active, 1);
 });

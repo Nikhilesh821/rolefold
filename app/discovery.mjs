@@ -1,4 +1,18 @@
 const minute = 60_000;
+export const isCurrent = (job, now = Date.now()) =>
+  !job.closed && !job.unavailable && Number.isFinite(job.checked) &&
+  job.checked > 0 && now - job.checked <= 36 * 60 * minute;
+
+export function currentCatalog(data, now) {
+  if (!data) return null;
+  const jobs = data.jobs.filter((job) => isCurrent(job, now));
+  const sources = data.sources.map((source) =>
+    source.state === "ok" && now - source.success > 36 * 60 * minute
+      ? { ...source, state: "stale", count: 0 } : source);
+  return { ...data, jobs, sources, active: jobs.length,
+    responded: sources.filter((source) => source.state === "ok").length };
+}
+
 const indiaTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
 });

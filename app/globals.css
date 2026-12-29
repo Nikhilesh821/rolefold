@@ -205,6 +205,8 @@ pre {
   gap: 17px;
 }
 .panel.block {
+  margin: 0;
+  min-width: 0;
   padding: 26px;
 }
 .block h2 {

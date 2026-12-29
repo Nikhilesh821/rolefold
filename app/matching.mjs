@@ -1,46 +1,73 @@
-import { has, list, norm, supports, tags } from "./engine.mjs";
-import { jobType, workMode } from "./discovery.mjs";
+import { cityRank } from "./locations.mjs";
+import { list, norm, supports, tags } from "./engine.mjs";
+import { isCurrent, jobType, workMode } from "./discovery.mjs";
+
+const optionalHeading = /^(?:preferred qualifications|bonus points|good to have|nice to have|preferred skills)\s*:?$/i;
+const requiredHeading = /^(?:requirements|required qualifications|minimum qualifications|what you need|must have|required skills|mandatory skills|eligibility|qualifications)\s*:?$/i;
+const optionalText = /\b(?:preferred|preferably|bonus|optional|nice to have|good to have|a plus|up to|at most|maximum|not (?:required|mandatory|necessary)|or equivalent)\b/i;
+const skillHeader = /^(?:must have|required skills|mandatory skills)\s*:\s*/i;
+const skillSuffix = /\s+(?:(?:is|are)\s+)?(?:required|mandatory)$/i;
+
+// Only turn a complete list of recognized names into hard requirements.
+// Keep alternatives together: "Java or Python" is one criterion.
+function skillList(value) {
+  const text = value.replace(/\bCI\/CD\b/gi, "CI_CD");
+  const either = /\bor\b|\//i.test(text);
+  if (either && (/\band\b|\bor\b[^,]*,/i.test(text) ||
+      (text.includes("/") && text.includes(",")))) return null;
+  const names = text.split(/\s*(?:,\s*(?:(?:and|or)\s+)?|\band\b|\bor\b|\/)\s*/i)
+    .map((s) => s.replace(/CI_CD/g, "CI/CD").trim());
+  const keys = names.map((name) => tags(name).find((key) => norm(key) === norm(name)));
+  if (keys.some((key) => !key)) return null;
+  return { either, keys: [...new Set(keys)] };
+}
 
 export function splitJobs(input) {
-  const pieces = input.split(/\n|;|(?<=[.!?])\s+(?=[A-Z])/);
-  const required = [];
-  let optional = false;
+  const pieces = input.replace(/&(?:amp;)?nbsp;/gi, " ").split(/\n|;|(?<=[.!?])\s+(?=[A-Z])/);
+  const required = [], must = new Set(), alternatives = [];
+  let optional = false, skillSection = false;
   for (const piece of pieces) {
-    const line = piece.trim().replace(/^[•*-]\s*/, "");
-    if (
-      /^(?:preferred qualifications|bonus points|good to have|nice to have|preferred skills)\s*:?$/i.test(
-        line,
-      )
-    )
-      optional = true;
-    if (
-      /^(?:requirements|minimum qualifications|what you need|must have|required skills|eligibility)\s*:?$/i.test(
-        line,
-      )
-    )
-      optional = false;
-    if (
-      !optional &&
-      !/\b(preferred|preferably|bonus|optional|nice to have|good to have|a plus|up to|at most|maximum|not required|not mandatory|not necessary|or equivalent)\b/i.test(
-        line,
-      )
-    )
-      required.push(line);
+    const line = piece.trim().replace(/^[•*-]\s*|[.]$/g, "").trim();
+    if (!line) continue;
+    if (optionalHeading.test(line) || requiredHeading.test(line)) {
+      optional = optionalHeading.test(line);
+      skillSection = /^(?:required skills|mandatory skills|must have)/i.test(line);
+      continue;
+    }
+    // Split only independently qualified clauses, preserving comma-separated
+    // skill lists, graduation years and alternatives.
+    const clauses = line.split(/,\s+(?=[^,]*\b(?:preferred|optional|is mandatory|is required|bonus|nice to have)\b)/i);
+    for (const clause of clauses) {
+      const explicit = skillHeader.test(clause) || skillSuffix.test(clause);
+      if ((optional && !explicit) || optionalText.test(clause)) {
+        continue;
+      }
+      required.push(clause);
+      const body = clause.replace(skillHeader, "").replace(skillSuffix, "");
+      const proficiency = /^(?:(?:strong|solid|demonstrated)\s+)?(?:proficien(?:t|cy) in|hands-on experience with)\s+/i;
+      if (!explicit && !skillSection && !proficiency.test(body)) continue;
+      const names = body.replace(proficiency, "")
+        .replace(/\s*\((?:advanced|intermediate|basic)\)/gi, "")
+        .replace(/\s+programming language$/i, "")
+        .split(/,?\s+with (?:demonstrated|deep|strong)\b/i)[0];
+      const skills = skillList(names.replace(/^(?:at least )?one of\s+/i, ""));
+      if (!skills) continue;
+      if (skills.either || /^(?:at least )?one of\s+/i.test(names)) alternatives.push(skills.keys);
+      else for (const key of skills.keys) must.add(key);
+    }
   }
   const text = required.join("\n");
-  const experience = text.match(
-    /(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:(?:to|[-–—])\s*\d+\s*)?(?:years?|yrs?)\b(?:\s+of)?\s+(?:(?:relevant|professional|industry|work|hands[- ]on|full[- ]time|software|engineering|development|prior|programming|commercial|related|practical) ){0,5}experience/i,
+  // A degree or equivalent-experience path is not a universal minimum.
+  const experience = required.filter((line) =>
+    !/\bor\s+(?:(?:at least|minimum)\s+)?\d+\+?\s*(?:yrs?|years?)\b|\bor\b.*\b(?:degree|bachelor|master|phd)\b/i.test(line)
+  ).join("\n").match(
+    /(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:(?:to|[-–—])\s*\d+\s*)?(?:years?|yrs?)\b(?:\s+of)?\s+(?:(?:relevant|professional|industry|work|hands[- ]on|full[- ]time|software|engineering|management|development|prior|programming|commercial|related|practical) ){0,5}experience/i,
   );
   const batch = text.match(
     /(?:\b(?:batch|class) of\s+|\bgraduating in\s+)(20\d\d(?:\s*(?:,|\/|and|or|&)\s*20\d\d)*)\b|\b(20\d\d(?:\s*(?:,|\/|and|or|&)\s*20\d\d)*)\s+(?:graduates?|batch(?:es)?)\b/i,
   );
   const gpa = text.match(
     /\b(?:cgpa|cpi)\s*(?:of\s+|>=\s*|:\s*|minimum\s+)?(10|\d(?:\.\d+)?)\b|\b(10|\d(?:\.\d+)?)\s*(?:cgpa|cpi)\b/i,
-  );
-  const must = required.filter(
-    (line) =>
-      /^(?:must have|required skills|mandatory skills)\s*:/i.test(line) &&
-      !/\bor\b|\//i.test(line),
   );
   return {
     exp:
@@ -52,7 +79,8 @@ export function splitJobs(input) {
         : ""),
     gpa: gpa && !/(?:\/|out of)\s*4\b/i.test(text) ? gpa[1] || gpa[2] : "",
     years: batch ? (batch[1] || batch[2]).match(/20\d\d/g).join(", ") : "",
-    must: tags(must.join(" ")).join(", "),
+    must: [...must].join(", "),
+    alternatives: [...new Map(alternatives.map((group) => [[...group].sort().join("|"), group])).values()],
     preferred: tags(input).join(", "),
   };
 }
@@ -102,6 +130,7 @@ function explicitOnly(s) {
     !repeated &&
     parts.some((x) => /freshers|experience|class of|batch of/i.test(x)) &&
     parts.every((x) =>
+      (skillHeader.test(x) && skillList(x.replace(skillHeader, ""))) ||
       /^(?:minimum qualifications|requirements|eligibility|qualifications):?$|^freshers (?:welcome|eligible|can apply)$|^no experience required$|^(?:minimum |at least )?\d{1,2}\+? years? of experience(?: required)?$|^(?:class|batch) of 20\d\d$|^(?:minimum )?cgpa(?: of|:)? (?:10|\d(?:\.\d+)?)(?:\/10)?$/i.test(
         x,
       ),
@@ -121,24 +150,35 @@ export function prepareJob(raw) {
 // Index the first supporting line once per profile, independent of the number of jobs.
 export function profileIndex(profile) {
   const evidence = new Map();
+  const mentions = new Set();
   for (const line of profile.verified.split("\n")) {
+    if (/\bgo\b/i.test(line)) mentions.add("go");
     for (const key of tags(line)) {
+      mentions.add(norm(key));
       if (!evidence.has(key) && supports(line, key)) evidence.set(key, line.trim());
     }
   }
-  return { evidence, skills: new Set(list(profile.skills).map(norm)) };
+  // Old profiles may have automatically imported goals or negative claims.
+  // Do not use the same unsupported mention as independent confirmation.
+  const skills = new Set(list(profile.skills).map(norm).filter((key) => !mentions.has(key)));
+  return { evidence, skills };
 }
 
 export function match(index, job) {
-  const keys = [...new Set([...list(job.must), ...list(job.preferred)])];
-  const evidence = keys.map((key) => ({ key, line: index.evidence.get(key) || "" }));
+  const groups = job.alternatives || [];
+  const keys = new Set([...list(job.must), ...list(job.preferred)]);
+  for (const key of groups.flat()) if (!list(job.must).includes(key)) keys.delete(key);
+  const evidence = [...keys].map((key) => ({ key, line: index.evidence.get(key) || "" }));
+  for (const group of groups) {
+    const hit = group.find((key) => index.evidence.has(key));
+    evidence.push({ key: group.join(" or "), line: index.evidence.get(hit) || "" });
+  }
   const count = evidence.filter((row) => row.line).length;
-  return { evidence, count, score: keys.length ? Math.round(count * 100 / keys.length) : null };
+  return { evidence, count, score: evidence.length ? Math.round(count * 100 / evidence.length) : null };
 }
 
 export function rank(profile, job) {
-  const i = list(profile.cities).findIndex((city) => has(job.city, city));
-  return i < 0 ? Infinity : i;
+  return cityRank(list(profile.cities), job.city);
 }
 
 // Hard conflicts, missing profile data and items for manual review stay separate.
@@ -152,7 +192,7 @@ export function gate(p, j, index = profileIndex(p), confirmed = false, now = Dat
   }
 
   if (!p.verified.trim()) missing.push("Résumé");
-  if (j.closed || j.unavailable || !j.checked || now - j.checked > 36 * 3600000)
+  if (!isCurrent(j, now))
     fail.push("Posting unavailable or out of date");
   if (p.strict && list(p.cities).length && rank(p, j) === Infinity)
     fail.push("Outside your selected cities");
@@ -183,6 +223,11 @@ export function gate(p, j, index = profileIndex(p), confirmed = false, now = Dat
   for (const key of list(j.must)) {
     if (index.evidence.has(key) || index.skills.has(norm(key))) yes.push(key);
     else missing.push(key + " skill evidence");
+  }
+  for (const group of j.alternatives || []) {
+    const hit = group.find((key) => index.evidence.has(key) || index.skills.has(norm(key)));
+    if (hit) yes.push(hit);
+    else missing.push(group.join(" or ") + " skill evidence");
   }
   if (j.needsCheck) review.push(...j.flags, "remaining employer requirements");
   const canConfirm = !fail.length && !missing.length && review.length > 0;
