@@ -48,8 +48,8 @@ test("only configured public boards can be queried, using GET without cookies or
     assert.equal(init.body, undefined);
     return Response.json({ jobs: [] });
   };
-  assert.equal(Object.keys(employers).length, 20);
-  assert.equal(Object.keys(employers).filter((id) => provider(id) === "Ashby").length, 5);
+  assert.equal(Object.keys(employers).length, 100);
+  assert.equal(Object.keys(employers).filter((id) => provider(id) === "Ashby").length, 11);
   for (const id of ["constructor", "__proto__", "../stripe", "https://example.invalid"])
     await assert.rejects(readSource(id, request), /Unknown employer/);
   await readSource("stripe", request);
@@ -115,7 +115,7 @@ test("catalog readback survives database reopen and summary omits posting detail
   const { jobs, ...summary } = saved;
   assert.deepEqual(written, summary);
   assert.equal(saved.active, 2);
-  assert.equal(saved.responded, 20);
+  assert.equal(saved.responded, 100);
   assert.equal(jobs.length, 2);
   assert.ok(jobs.every((j) => !isNew(j, now)));
   assert.ok(saved.sources.every((s) => s.checked === now && s.success === now));
@@ -130,7 +130,7 @@ test("outage hides only that board, preserves the baseline and permits a one-min
     return read(board);
   });
   const report = catalog(failure, false, now + hour);
-  assert.equal(report.responded, 19);
+  assert.equal(report.responded, 99);
   assert.deepEqual(report.jobs.map((job) => job.id), [second.id]);
   const bad = report.sources.find((s) => s.board === "stripe");
   assert.equal(bad.count, 0);
@@ -179,12 +179,12 @@ test("concurrent scans are shared and successful boards are cached for ten minut
   const [a, b] = await Promise.all([refreshBoards(db, now, read), refreshBoards(db, now, read)]);
   assert.deepEqual(a, b);
   assert.ok(peak <= 4);
-  assert.equal(calls, 20);
+  assert.equal(calls, 100);
   await refreshBoards(db, now + 10 * minute - 1, read);
-  assert.equal(calls, 20);
+  assert.equal(calls, 100);
   assert.equal(needsRefresh(catalog(a, true, now), now + minute), false);
   await refreshBoards(db, now + 10 * minute, read);
-  assert.equal(calls, 40);
+  assert.equal(calls, 200);
 });
 
 test("keyword, location alias, employer, work mode and saved filters can be combined", () => {

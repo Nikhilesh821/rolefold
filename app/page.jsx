@@ -6,12 +6,12 @@ import {
   MapPin, RefreshCw, Search, SearchX, X,
 } from "lucide-react";
 import {
-  currentCatalog, fetchCatalog, filterJobs, isCurrent, isNew, jobType, needsRefresh, timestamp, workMode,
+  currentCatalog, fetchCatalog, filterJobs, isCurrent, isNew, jobType, needsRefresh, timestamp, workMode, untrackedJobs,
 } from "./discovery.mjs";
 import Link from "next/link";
 import { blank } from "./engine.mjs";
 import { storage, bookmarkKey, protectedMode, updateBookmarks } from "./files.mjs";
-import { prepareJob, screen } from "./matching.mjs";
+import { prepareJob, screen, payLabels } from "./matching.mjs";
 import { Eligibility, labels } from "./eligibility.jsx";
 import { ResumeReview } from "./resume-review.jsx";
 import { BoardReport } from "./report.jsx";
@@ -50,7 +50,7 @@ function bookmarkIds(raw) {
 const defaults = { query: "", board: "", mode: "", sort: "", savedOnly: false, status: "" };
 
 function Details({ job, profile, saved, toggle, back, onConfirm }) {
-  const details = [workMode(job), jobType(job)].filter(Boolean);
+  const details = [workMode(job), jobType(job), ...payLabels(job.terms)].filter(Boolean);
   return (
     <article className="panel detail" aria-label="Job description">
       <button className="back" onClick={back}><ChevronLeft />Back to results</button>
@@ -70,7 +70,7 @@ function Details({ job, profile, saved, toggle, back, onConfirm }) {
         <a className="primary" href={job.link} target="_blank" rel="noopener noreferrer">
           View posting <ExternalLink />
         </a>
-        <small>Board checked {timestamp(job.checked)}. Verify availability on the employer site.</small>
+        <small>{job.reviewed ? "Imported review " + timestamp(job.reviewed) : "Board checked " + timestamp(job.checked)}. Verify availability on the employer site.</small>
       </div>
       {job.checks && <Eligibility key={job.id} job={job} onConfirm={onConfirm} />}
       {job.checks?.pass && <ResumeReview key={job.id + ":" + profile.revision} job={job} profile={profile} />}
@@ -94,6 +94,7 @@ export default function Jobs() {
   const [selected, select] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [profile, setProfile] = useState(undefined);
+  const [tracked, setTracked] = useState([]);
   const [profileError, setProfileError] = useState(false);
   const [confirmations, setConfirmations] = useState(new Set());
   const [now, setNow] = useState(Date.now);
@@ -111,10 +112,12 @@ export default function Jobs() {
         if (!active || request !== read) return;
         revision.current = value?.revision ?? 0;
         if (protectedMode()) setLocalOnly(value?.saved || []);
+        setTracked((value?.apps || []).map(({job}) => ({ id: job.id, link: job.link })));
         setProfile(value?.p?.verified ? { ...blank, ...value.p, revision: value.revision ?? 0 } : null);
         setProfileError(false);
       } catch {
         if (!active || request !== read) return;
+        setTracked([]);
         setProfileError(true);
         setProfile(null);
       }
@@ -137,6 +140,7 @@ export default function Jobs() {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    let preview;
     async function load() {
       setLoading(true);
       setError(false);
@@ -144,7 +148,16 @@ export default function Jobs() {
         if (!attempt) {
           const cached = await fetchCatalog(false, signal);
           if (signal.aborted) return;
-          if (cached.checked) setData(cached);
+          setData(cached);
+          if (!cached.active) {
+            // Show early results on a cold database while slow boards finish.
+            preview = setTimeout(async () => {
+              try {
+                const partial = await fetchCatalog(false, signal);
+                if (!signal.aborted && partial.active) setData((old) => old === cached ? partial : old);
+              } catch { /* The full refresh below owns error reporting. */ }
+            }, 5000);
+          }
           if (!needsRefresh(cached)) return;
         }
         const fresh = await fetchCatalog(true, signal);
@@ -156,20 +169,24 @@ export default function Jobs() {
       } catch {
         if (!signal.aborted) setError(true);
       } finally {
+        clearTimeout(preview);
         if (!signal.aborted) setLoading(false);
       }
     }
     load();
-    return () => controller.abort();
+    return () => { clearTimeout(preview); controller.abort(); };
   }, [attempt]);
 
   const data = useMemo(() => currentCatalog(snapshot, now), [snapshot, now]);
   const prepared = useMemo(() => {
     if (!snapshot || profile === undefined) return [];
-    return profile ? snapshot.jobs.map(prepareJob) : snapshot.jobs;
-  }, [snapshot, profile]);
-  const screened = useMemo(() => screen(prepared.filter((j) => isCurrent(j, now)), profile, confirmations, now),
-    [prepared, profile, confirmations, now]);
+    const jobs = untrackedJobs(snapshot.jobs, tracked);
+    return profile ? jobs.map(prepareJob) : jobs;
+  }, [snapshot, profile, tracked]);
+  // Time updates remove expired rows without resetting an unchanged approval.
+  const evaluated = useMemo(() => screen(prepared, profile, confirmations),
+    [prepared, profile, confirmations]);
+  const screened = useMemo(() => evaluated.filter((j) => isCurrent(j, now)), [evaluated, now]);
   const counts = { eligible: 0, review: 0, excluded: 0 };
   if (profile) for (const row of screened) counts[row.status]++;
   const status = profile && !filters.savedOnly ? filters.status || "eligible" : "";
@@ -179,7 +196,7 @@ export default function Jobs() {
   const job = visible.find((item) => item.id === selected) || visible[0];
   const showDetail = Boolean(job && job.id === selected);
   const offline = data && !data.responded;
-  const bookmarked = data?.jobs.filter((row) => saved.includes(row.id)).length || 0;
+  const bookmarked = screened.filter((row) => saved.includes(row.id)).length;
   const change = (patch) => {
     setFilters((old) => ({ ...old, ...patch }));
     select(null);
@@ -274,6 +291,7 @@ export default function Jobs() {
         <p className="match-note">{profileError ? "Profile unavailable. Check your browser storage." :
           <><Link href="/profile">Save a profile</Link> to check eligibility and compare résumé skills.</>}</p>
       )}
+      {!!tracked.length && <p className="match-note">Jobs with a packet or submission are in <Link href="/applications">Applications</Link> and hidden here.</p>}
       {bookmarkError && <p role="alert">{bookmarkError}</p>}
       {temporary && <p role="status">Storage is unavailable. Bookmarks will last only in this tab.</p>}
       {error && <p className="warning" role="alert">Refresh failed. {data ? "Showing the last check." : "Please try again."}</p>}
@@ -286,7 +304,7 @@ export default function Jobs() {
             </button>
           )) : (
             <button aria-pressed={!filters.savedOnly} onClick={() => change({ savedOnly: false })}>
-              All jobs <span>{data.active}</span>
+              All jobs <span>{screened.length}</span>
             </button>
           )}
           <button aria-pressed={filters.savedOnly} onClick={() => change({ savedOnly: true })}>
@@ -304,6 +322,8 @@ export default function Jobs() {
                   <span className="employer">{row.company}{isNew(row) && <span className="new">New</span>}</span>
                   <strong>{row.title}</strong>
                   <span className="place"><MapPin />{row.city}</span>
+                  {!!payLabels(row.terms).length && <span className="place">{payLabels(row.terms).join(" · ")}</span>}
+                  {!!row.checks?.pass && !!row.checks.yes.length && <small>Meets {row.checks.yes.slice(0, 3).join(" · ")}</small>}
                   {row.checks && <span className={"status " + row.status}>
                     {labels[row.status]}{row.coverage.score !== null && " · " + row.coverage.score + "% résumé coverage"}
                   </span>}

@@ -7,6 +7,8 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "refresh": "node scripts/refresh.mjs",
+    "daily": "node scripts/refresh.mjs --daily",
     "dev": "node scripts/worker.mjs && next dev --webpack",
     "build": "node scripts/worker.mjs && next build --webpack",
     "start": "next start",
@@ -18,7 +20,7 @@
     "@fontsource-variable/inter": "5.2.8",
     "jszip": "3.10.1",
     "lucide-react": "1.31.0",
-    "next": "16.3.4",
+    "next": "16.5.3",
     "pdfjs-dist": "5.4.624",
     "postal-mime": "4.3.0",
     "react": "19.2.6",

@@ -1,4 +1,4 @@
-import { employers, provider } from "./boards.mjs";
+import { employers, provider, webBoards } from "./boards.mjs";
 import { refreshDue, sourceState } from "./discovery.mjs";
 import { readSource } from "./sources.mjs";
 const empty = (board) => ({
@@ -111,7 +111,9 @@ export function catalog(rows, summary = false, now = Date.now()) {
   let count = 0;
   const jobs = [];
   const sources = rows.map((row) => {
-    const state = sourceState(row, now);
+    const reviewed = row.jobs[0]?.reviewed;
+    const state = Object.hasOwn(webBoards, row.board) && row.state !== "ok"
+      ? "import" : sourceState({ ...row, reviewed }, now);
     const available = state === "ok" ? row.jobs.length : 0;
     count += available;
     if (!summary && state === "ok") {
@@ -119,7 +121,7 @@ export function catalog(rows, summary = false, now = Date.now()) {
     }
     return {
       board: row.board, company: employers[row.board], provider: provider(row.board),
-      state, checked: row.checked, success: row.success, count: available,
+      state, reviewed, checked: row.checked, success: row.success, count: available,
       added: row.added, removed: row.removed,
     };
   });

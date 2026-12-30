@@ -7,11 +7,23 @@ export const refreshDue = (source, now) => !source.checked ||
   now - source.checked >= (source.state === "ok" ? 10 : 1) * minute;
 
 export const sourceState = (source, now) =>
-  source.state === "ok" && now - source.success > maxCatalogAge ? "stale" : source.state;
+  source.state === "ok" && now - (source.reviewed ?? source.success) > maxCatalogAge ? "stale" : source.state;
 
 export const isCurrent = (job, now = Date.now()) =>
   !job.closed && !job.unavailable && Number.isFinite(job.checked) &&
-  job.checked > 0 && now - job.checked <= maxCatalogAge;
+  job.checked > 0 && now - job.checked <= maxCatalogAge &&
+  (job.reviewed == null || (job.reviewed <= now && now - job.reviewed <= maxCatalogAge));
+
+export function untrackedJobs(jobs, tracked) {
+  const ids = new Set(tracked.map((j) => j.id));
+  const links = new Set(tracked.map((j) => j.link).filter(Boolean));
+  return jobs.filter((job) => {
+    if (ids.has(job.id) || (job.link && links.has(job.link))) return false;
+    ids.add(job.id);
+    if (job.link) links.add(job.link);
+    return true;
+  });
+}
 
 export function currentCatalog(data, now) {
   if (!data) return null;
@@ -59,6 +71,7 @@ export function filterJobs(jobs, { query = "", board, mode, savedOnly, sort, sta
   return jobs.filter((job) => {
     if ((status && job.status !== status) || (savedOnly && !seen.has(job.id)) || (board && job.board !== board) ||
         (mode && workMode(job) !== mode)) return false;
+    if (!terms.length) return true;
     const text = norm([job.title, job.company, job.city, jobType(job),
       workMode(job), job.description].join(" "));
     return terms.every((term) => text.includes(term));

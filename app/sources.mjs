@@ -1,9 +1,12 @@
-import { employers, provider } from "./boards.mjs";
+import { partnerRows, publicFeed, webRows } from "./feeds.mjs";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { employers, provider, webBoards } from "./boards.mjs";
 import { indiaLocation } from "./locations.mjs";
 const tech =
-  /engineer|developer|scientist|software|\b(?:sde|swe|devops|data|cloud|security|ai|ml|programmer|qa|sre|backend|frontend|technical analyst|technical research analyst|business intelligence|business analyst|systems? analyst|it analyst|analytics|machine learning|solutions architect)\b|full[ -]stack/i;
+  /engineer|developer|scientist|software|\b(?:sde|swe|devops|data|cloud|security|ai|ml|programmer|qa|sre|backend|frontend|technical analyst|soc analyst|cybersecurity|programmer analyst|technical research analyst|business intelligence|business analyst|systems? analyst|it analyst|analytics|machine learning|solutions architect)\b|full[ -]stack/i;
 const unrelated =
-  /\b(?:recruiter|talent acquisition|program advisor|field officer|sales specialist|data collector|data collection|physical security|security guard|instructor)\b/i;
+  /\b(?:recruiter|talent acquisition|program advisor|field officer|sales specialist|data collector|data collection|physical security|field service engineer|(?:electrical|mechanical) design engineer|sales engineer|civil engineer|mechanical engineer|security guard|instructor)\b/i;
 export function relevantTitle(title) {
   return typeof title === "string" && tech.test(title) && !unrelated.test(title);
 }
@@ -87,12 +90,29 @@ export function normalize(board, j) {
   };
 }
 export const validId = (board, id) =>
-  provider(board) === "Ashby"
-    ? /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)
-    : /^\d{1,16}$/.test(id);
+  provider(board) === "Reviewed web import"
+    ? /^[a-zA-Z0-9_-]{5,75}$/.test(id)
+    : provider(board) === "Company careers"
+      ? /^\d{1,22}$/.test(id)
+      : ["Ashby", "Lever"].includes(provider(board))
+        ? /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)
+        : /^\d{1,16}$/.test(id);
 // Only fetch public listing endpoints for configured employers. Never follow a posting URL.
 export async function readSource(board, request = fetch) {
   if (!Object.hasOwn(employers, board)) throw Error("Unknown employer");
+  const type = provider(board);
+  if (Object.hasOwn(webBoards, board)) return readImport(board);
+  if (!["Greenhouse", "Ashby"].includes(type)) {
+    const html = board === "google" || board === "capgemini";
+    const response = await request(publicFeed(board), {
+      method: "GET", signal: AbortSignal.timeout(15000), cache: "no-store",
+      redirect: "error", credentials: "omit",
+      headers: { Accept: html ? "text/html" : "application/json" },
+    });
+    if (!response.ok) throw Error("Feed unavailable");
+    const data = html ? await response.text() : await response.json();
+    return { jobs: postings(board, partnerRows(board, data)) };
+  }
   const url = provider(board) === "Ashby"
     ? "https://api.ashbyhq.com/posting-api/job-board/" + board
     : "https://boards-api.greenhouse.io/v1/boards/" + board + "/jobs?content=true";
@@ -121,4 +141,57 @@ export async function readSource(board, request = fetch) {
     if (job) unique.set(job.id, job);
   }
   return { jobs: [...unique.values()] };
+}
+
+function postings(board, rows) {
+  const result = new Map();
+  for (const row of rows) {
+    const id = String(row.id);
+    if (!row.id || !validId(board, id) || !row.title?.trim() || !https(row.link))
+      throw Error("Invalid job record");
+    if (
+      !row.city ||
+      !relevantTitle(row.title)
+    )
+      continue;
+    const description = clean(row.text);
+    result.set(id, {
+      id: board + "-" + id,
+      board,
+      remoteId: id,
+      company: employers[board],
+      title: clean(row.title),
+      link: row.link,
+      city: row.city,
+      updated: Number.isFinite(new Date(row.updated).getTime())
+        ? new Date(row.updated).toISOString() : "",
+      summary: Boolean(row.summary),
+      source: provider(board),
+      workplace: row.workplace,
+      employment: row.employment,
+      description: row.summary
+        ? description +
+          "\nListing summary only. Check qualifications and availability on the posting."
+        : description,
+    });
+  }
+  return [...result.values()];
+}
+export function webPostings(board, rows) {
+  const jobs = postings(board, webRows(board, rows));
+  if (!jobs.length) throw Error("No validated tech roles");
+  return jobs;
+}
+
+// Only local, explicitly reviewed data can populate web sources. Re-reading
+// the same file must never extend the lifetime of a review.
+export async function readImport(board, directory = join(process.cwd(), ".rolefold"), now = Date.now()) {
+  if (!Object.hasOwn(webBoards, board)) throw Error("Unknown import");
+  const file = join(directory, board + ".json");
+  if ((await stat(file)).size > 200000) throw Error("Import too large");
+  const { reviewedAt, rows } = JSON.parse(await readFile(file, "utf8"));
+  const reviewed = Date.parse(reviewedAt);
+  if (!Number.isFinite(reviewed) || reviewed > now || now - reviewed > 36 * 3600000)
+    throw Error("Review expired");
+  return { jobs: webPostings(board, rows).map((job) => ({ ...job, reviewed })) };
 }

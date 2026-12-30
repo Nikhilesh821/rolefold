@@ -9,13 +9,14 @@ export async function recheck(job, request = fetch) {
   const res = await request("/api/posting?" + params, { cache: "no-store", signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw Error("Posting unavailable. Refresh Jobs and check the employer site.");
   const fresh = await res.json();
-  if (["id", "company", "title", "city", "link", "description", "workplace", "employment"]
+  if (["id", "company", "title", "city", "link", "description", "workplace", "employment", "summary", "reviewed"]
     .some((key) => job[key] !== fresh[key])) {
     throw Error("Posting changed. Refresh Jobs and review the new requirements.");
   }
 }
 
-export function prepareApplication({ job, profile, comparison, choice, file, answers, approved }) {
+export function prepareApplication({ job, profile, comparison, choice, file, answers, approved, verifiedPosting = false }) {
+  if (job.summary && !verifiedPosting) throw Error("Verify the original employer posting first.");
   const version = choice === "Original" ? comparison.original : comparison.tailored;
   if (!approved || !["Original", "Tailored"].includes(choice) || !file?.blob?.size ||
       file.text !== version.text || version.issues.length || version.superseded ||
@@ -26,7 +27,7 @@ export function prepareApplication({ job, profile, comparison, choice, file, ans
   const date = Date.now();
   const ext = choice === "Original" && /\.pdf$/i.test(profile.file?.name) ? "pdf" : "docx";
   return {
-    job, date, status: "Prepared", choice, filename: "resume." + ext,
+    job, date, verifiedPosting, status: "Prepared", choice, filename: "resume." + ext,
     blob: file.blob, text: version.text, answers: { ...answers },
     a: comparison.original.score, b: comparison.tailored.score,
     timeline: [{ status: "Prepared", date, detail: "Approved for manual handoff" }],

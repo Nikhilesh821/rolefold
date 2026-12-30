@@ -1,6 +1,6 @@
 # Rolefold
 
-Rolefold helps job seekers in India find openings, check eligibility, tailor a résumé and track applications. You can browse without signing in. The standalone app reads **20 public employer boards**. You review the packet and submit it on the employer’s website.
+Rolefold helps job seekers in India find openings, check eligibility, tailor a résumé and track applications. You can browse without signing in. The standalone app covers **100 employers** through 96 automatic feeds and four reviewed web imports. You review the packet and submit it on the employer’s website.
 
 **Next.js · React · Node.js · SQLite · IndexedDB**
 
@@ -23,12 +23,34 @@ Open **Profile** to upload a text-based PDF or DOCX (up to 5 MB), or paste résu
 
 ## Phase 2 · Job discovery
 
-- **Jobs** reads 15 Greenhouse and 5 Ashby boards listed in [boards.mjs](app/boards.mjs). The first visit requests the catalog and starts a check for boards that need one. The server needs internet access for live results.
+- **Jobs** reads 53 Greenhouse, 11 Ashby, 12 Lever and 17 SmartRecruiters boards, plus Amazon, Google and Capgemini career results. See [boards.mjs](app/boards.mjs). The first visit requests the catalog and starts a check for boards that need one. The server needs internet access for live results.
 - **Search** combines keywords across the title, company, description and city. Try `Python Bangalore` to include Bengaluru. Filter by employer or work mode and sort by update time or company. Roles with no stated work mode appear under All work modes.
 - **Save** bookmarks the posting ID in this browser. Saved shows only currently available openings. View posting opens the employer’s page. Rolefold does not submit applications.
 - **Board status** shows each source, last check and available role count. Failed boards can be checked again after one minute. Successful results are reused for ten minutes. Refresh jobs checks boards whose cooldown has expired.
 
-The server keeps public snapshots in `.rolefold/listings.sqlite`. Each board has an independent last successful scan. A failure hides its jobs without recording false closures. Results older than 36 hours are hidden. A genuinely new posting receives a New label for 48 hours after first detection. The first scan establishes the baseline.
+The server keeps public snapshots in `.rolefold/listings.sqlite`. Each board has an independent last successful scan. Only the current results window is saved. A failure hides its jobs without recording false closures. Results older than 36 hours are hidden. A genuinely new posting receives a New label for 48 hours after first detection. The first scan establishes the baseline.
+
+### Refreshing and importing listings
+
+Run `npm run refresh` for a one-time check against the same database as the app. A failed automatic feed gives a nonzero exit status. For daily checks, keep `npm run daily` running alongside the app or schedule the one-time command in the project directory. It checks immediately and every 24 hours while running. The JSON log distinguishes feed failures and missing imports. Starting the web server alone does not install a background task.
+
+Some company search pages and SmartRecruiters return a limited results window. A listing disappearing from that window does not prove the job closed. Review the original employer page before submitting. The first lookup can take several minutes on slow networks. A cold start shows early results when available.
+
+Microsoft, Accenture, Cognizant and Meta use reviewed search results. They are marked **Import needed** until a current file is available. Place one UTF-8 file per employer under `.rolefold/` named `microsoft.json`, `accenture.json`, `cognizant.json` or `meta.json`. Use the actual UTC verification timestamp and 1–40 public India listings for that company. An example of the format with fictional data follows.
+
+```json
+{
+  "reviewedAt": "2026-01-01T08:00:00Z",
+  "rows": [{
+    "title": "Software Engineer",
+    "city": "Pune, India",
+    "link": "https://www.accenture.com/in-en/careers/jobdetails?id=EXAMPLE_12345",
+    "summary": "Example listing for format illustration only."
+  }]
+}
+```
+
+Keep personal information out of this directory. The server publishes listings to all browsers using this instance. [Feed rules](app/feeds.mjs) check the employer link format. Imports expire 36 hours after review even when the server rereads the file. Recheck the actual posting yourself. Saving a packet for a summary requires separate confirmation. The standalone server has no general web search service.
 
 ## Phase 3 · Eligibility and job matching
 
@@ -39,7 +61,7 @@ Save a profile, then return to **Jobs**. Matching runs locally in the browser. T
 - **Excluded** explains conflicts with minimum experience, graduation year, CGPA on a 10-point scale, job title keywords, strict city choices, work mode or posting freshness. Bookmarks keep their current eligibility label.
 - **Best match** uses your city order, then résumé coverage, then listing recency. Expand the percentage to see supporting lines. For example, evidence for Python and SQL out of three recognized skills gives 67% coverage. Preferred skills count toward coverage. Adding a confirmed skill can resolve a required skill check without changing the résumé score.
 
-Only simple, structured descriptions can pass automatically. Free-form descriptions, ambiguous alternatives, education, work authorization, availability and compensation may require manual checks. If you disable undisclosed compensation and set a minimum, verify the relevant amounts yourself. The parser uses a fixed skill vocabulary and can miss or misinterpret wording. An empty skill list has no score. No application is submitted.
+Only simple, structured descriptions can pass automatically. Free-form descriptions, ambiguous alternatives, education, work authorization, availability and compensation may require manual checks. Clearly labelled CTC and fixed pay in LPA, monthly INR stipends and ISO start dates such as `2027-09-01` are checked against the profile. Disclosed maximums below your minimum block approval even if you allow undisclosed compensation. A range crossing your minimum requires review. Check other wording manually. The parser uses a fixed skill vocabulary and can miss or misinterpret wording. An empty skill list has no score. No application is submitted.
 
 ## Phase 4 · Résumé tailoring
 
@@ -48,9 +70,9 @@ Open an eligible role and choose **Tailor résumé**. Compare the original and s
 ## Phase 5 · Application review
 
 1. Choose **Review application packet**, select a résumé and edit the answers. Editing clears earlier approval.
-2. Approve the packet. Rolefold rechecks the posting and eligibility before saving it. If the posting changed, review it again.
+2. Approve the packet. Rolefold rechecks the current source record and eligibility before saving it. For imported summaries this checks the latest local import, so you must also verify the original page. If the posting changed, review it again.
 3. In **Applications**, download the ZIP containing your résumé and `answers.txt`. Complete the employer’s form yourself.
-4. Confirm submission in **Applications** only after sending the form. A prepared packet does not count as an application.
+4. Confirm submission in **Applications** only after sending the form. A prepared packet does not count as an application. Tracked posting IDs and links are hidden from Jobs while their records exist in Applications.
 
 ## Phase 6 · Email updates and optional Gmail access
 
@@ -88,7 +110,7 @@ The server stores public listing snapshots in SQLite. Profile matching, document
 | `GET /api/discovery` | Saved jobs, counts and employer status |
 | `GET /api/discovery?summary=1` | Counts and status without descriptions |
 | `POST /api/discovery` | Check due boards, save results and return the catalog |
-| `GET /api/posting?board=…&id=…` | Recheck one configured employer posting before handoff |
+| `GET /api/posting?board=…&id=…` | Recheck one feed or reviewed import before handoff |
 
 Send the refresh request from the same origin with the header `X-Rolefold-Refresh: 1` and no body. The route only reads configured public boards. This standalone version is intended for local use. The refresh header is not authentication. A public deployment needs access controls and persistent storage.
 
@@ -100,4 +122,4 @@ Send the refresh request from the same origin with the header `X-Rolefold-Refres
 | `npm run lint` | Static checks with warnings treated as errors |
 | `npm run check` | Lint, tests and production build |
 
-The Phase 8 release passed 112 automated tests. The suite does not require mailbox access. Test live Google consent separately with an authorized account before relying on the integration.
+The release review passed 129 automated tests. The suite does not require mailbox access. Test live Google consent separately with an authorized account before relying on the integration.

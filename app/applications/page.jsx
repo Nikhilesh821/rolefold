@@ -21,8 +21,9 @@ function Application({ app, change, busy }) {
   }
   return (
     <article className="panel block">
-      <div><small>{job.company} · {job.city}</small><h2>{job.title}</h2></div>
+      <div><small>{job.company} · {job.city} · Job ID {job.remoteId ?? job.id}</small><h2>{job.title}</h2></div>
       <strong>{status} · {timestamp(app.applied || app.date)}</strong>
+      {app.confirmation && <small>{app.confirmation}</small>}
       <small>{app.choice} · Original {app.a == null ? "—" : app.a + "%"} · Tailored {app.b == null ? "—" : app.b + "%"}</small>
       <div className="actions">
         <button className="outline" onClick={packet}><Download />Download packet</button>

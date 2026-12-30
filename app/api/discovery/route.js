@@ -33,6 +33,21 @@ async function discover(request, refresh) {
         (origin && origin !== url.protocol + "//" + host)) {
       return json({ error: "Use Refresh jobs in Rolefold." }, 403);
     }
+    // Next can wrap even a zero-byte POST in a ReadableStream.
+    // Read only the first chunk, without buffering an unexpected payload.
+    if (request.body) {
+      const reader = request.body.getReader();
+      try {
+        if (!(await reader.read()).done) {
+          void reader.cancel().catch(() => {});
+          return json({ error: "Send an empty refresh request." }, 400);
+        }
+      } catch {
+        return json({ error: "Invalid refresh request." }, 400);
+      } finally {
+        reader.releaseLock();
+      }
+    }
   }
   try {
     const rows = refresh ? await refreshBoards(db()) : loadBoards(db());

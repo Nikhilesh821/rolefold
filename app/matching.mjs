@@ -33,6 +33,7 @@ const alternativePath = /\bor\s+(?:(?:at least|minimum)\s+)?\d+\+?\s*(?:yrs?|yea
 // Recognize candidate requirements, never a bare time span. The gate can rule
 // out insufficient total experience but can't confirm domain expertise.
 function minimumExperience(clauses) {
+  const minimums = [];
   for (const raw of clauses) {
     const line = raw.replace(/\s+/g, " ").replace(
       /\b[a-z]+(?=(?:\s+to\s+[a-z\d]+|[-–—][a-z\d]+)?\+? years?\b)/gi,
@@ -45,12 +46,13 @@ function minimumExperience(clauses) {
     for (const hit of line.matchAll(duration)) {
       const before = line.slice(0, hit.index).trim();
       const after = line.slice(hit.index + hit[0].length).trim();
-      if (experienceAfter.test(after) || experienceBefore.test(before)) return hit[1];
+      if (experienceAfter.test(after) || experienceBefore.test(before)) minimums.push(+hit[1]);
       if (/^(?:have|at least|minimum of|you have)?$/i.test(before) &&
           workDomain.test(after))
-        return hit[1];
+        minimums.push(+hit[1]);
     }
   }
+  if (minimums.length) return String(Math.max(...minimums));
 }
 
 export function splitJobs(input) {
@@ -100,9 +102,10 @@ export function splitJobs(input) {
   const batch = required.filter((line) => !yearRange.test(line)).join("\n").match(
     /(?:\b(?:batch|class) of\s+|\bgraduating in\s+)(20\d\d(?:\s*(?:,|\/|and|or|&)\s*20\d\d)*)\b|\b(20\d\d(?:\s*(?:,|\/|and|or|&)\s*20\d\d)*)\s+(?:graduates?|batch(?:es)?)\b/i,
   );
-  const gpa = text.match(
-    /\b(?:cgpa|cpi)\s*(?:of\s+|>=\s*|:\s*|minimum\s+)?(10|\d(?:\.\d+)?)\b|\b(10|\d(?:\.\d+)?)\s*(?:cgpa|cpi)\b/i,
-  );
+  const gradeText = required.filter((s) => !/(?:\/|out of)\s*4\b/i.test(s)).join("\n");
+  const grades = [...gradeText.matchAll(
+    /\b(?:cgpa|cpi)\s*(?:of\s+|>=\s*|:\s*|minimum\s+)?(10|\d(?:\.\d+)?)\b|\b(10|\d(?:\.\d+)?)\s*(?:cgpa|cpi)\b/gi,
+  )].map((hit) => Number(hit[1] || hit[2]));
   return {
     exp:
       experience ??
@@ -111,7 +114,7 @@ export function splitJobs(input) {
       )
         ? "0"
         : ""),
-    gpa: gpa && !/(?:\/|out of)\s*4\b/i.test(text) ? gpa[1] || gpa[2] : "",
+    gpa: grades.length ? String(Math.max(...grades)) : "",
     years: batch ? (batch[1] || batch[2]).match(/20\d\d/g).join(", ") : "",
     must: [...must].join(", "),
     alternatives: [...new Map(alternatives.map((group) => [[...group].sort().join("|"), group])).values()],
@@ -172,12 +175,44 @@ function explicitOnly(s) {
   );
 }
 
+// Only treat labelled, unambiguous amounts as hard limits. With a range,
+// compare the upper bound for exclusion and require review inside the range.
+export function offerTerms(description) {
+  const terms = {};
+  const annual = /^(?:annual )?(ctc|fixed(?: pay| salary)?|total package)\s*[:=-]\s*(?:₹|INR|Rs\.?)?\s*(\d+(?:\.\d+)?)(?:\s*(?:[-–—]|to)\s*(\d+(?:\.\d+)?))?\s*(?:LPA|lakhs? per annum)\.?$/i;
+  const monthly = /^(?:monthly )?stipend\s*[:=-]\s*(?:₹|INR|Rs\.?)\s*(\d[\d,]*)(?:\s*(?:[-–—]|to)\s*(\d[\d,]*))?\s*(?:\/\s*mo(?:nth)?|per month|monthly)\.?$/i;
+  const add = (key, low, high = low) => {
+    if (!Number.isFinite(low) || !Number.isFinite(high) || high < low) return;
+    terms[key] = Object.hasOwn(terms, key) ? null : { low, high };
+  };
+  for (const line of description.split(/[\n;]/).map((s) => s.trim())) {
+    const pay = line.match(annual);
+    const stipend = line.match(monthly);
+    const date = line.match(/^(?:start date|must join by|joining deadline)\s*:?\s*(\d{4}-\d\d-\d\d)$/i)?.[1];
+    if (pay) add(/^fixed/i.test(pay[1]) ? "fixed" : "pay", +pay[2], +(pay[3] || pay[2]));
+    if (stipend) add("stipend", Number(stipend[1].replaceAll(",", "")),
+      Number((stipend[2] || stipend[1]).replaceAll(",", "")));
+    if (date && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date))
+      terms.start = Object.hasOwn(terms, "start") ? null : date;
+  }
+  return terms;
+}
+
+export function payLabels(terms) {
+  return ["pay", "fixed", "stipend"].filter((key) => terms?.[key]).map((key) => {
+    const { low, high } = terms[key];
+    const amount = low === high ? low : low + "–" + high;
+    return key === "stipend" ? "Stipend ₹" + amount + "/mo" :
+      (key === "pay" ? "CTC " : "Fixed ") + "₹" + amount + " LPA";
+  });
+}
+
 export function prepareJob(raw) {
   const description = raw.description || "";
   const info = splitJobs(description);
   return {
     ...raw, ...info, mode: workMode(raw), kind: jobType(raw),
-    flags: attention(description), needsCheck: !explicitOnly(description),
+    terms: offerTerms(description), flags: attention(description), needsCheck: !!raw.summary || !explicitOnly(description),
   };
 }
 
@@ -240,15 +275,28 @@ export function gate(p, j, index = profileIndex(p), confirmed = false, now = Dat
   if (j.gpa)
     check(p.gpa, +p.gpa >= +j.gpa, "Minimum CGPA of " + j.gpa, "CGPA out of 10");
 
-  // Public feeds do not reliably distinguish an annual package from fixed pay.
-  if (!p.unlisted) {
-    if (j.kind === "Internship") {
-      if (+p.stipend) review.push("monthly stipend of at least ₹" + p.stipend);
-    } else {
-      if (+p.pay) review.push("CTC of at least ₹" + p.pay + " LPA");
-      if (+p.fixed) review.push("fixed pay of at least ₹" + p.fixed + " LPA");
+  if (j.terms?.start) {
+    check(p.start, p.start <= j.terms.start, "Available by " + j.terms.start, "Available from");
+  }
+  function payCheck(key, label) {
+    const minimum = Number(p[key]);
+    if (!(minimum > 0)) return;
+    const range = j.terms?.[key];
+    if (range) {
+      if (range.high < minimum) fail.push(label);
+      else if (range.low >= minimum) yes.push(label);
+      else review.push(label);
+    } else if (!p.unlisted || /₹|\b(?:salary|CTC|LPA|stipend|INR|fixed pay)\b/i.test(j.description || "")) {
+      review.push(label);
     }
   }
+  if (j.kind === "Internship" || j.terms?.stipend) {
+    payCheck("stipend", "monthly stipend of at least ₹" + p.stipend);
+  } else {
+    payCheck("pay", "CTC of at least ₹" + p.pay + " LPA");
+    payCheck("fixed", "fixed pay of at least ₹" + p.fixed + " LPA");
+  }
+  if (j.summary) review.push("the full original posting, current availability and missing details");
   for (const key of list(j.must)) {
     if (index.evidence.has(key) || index.skills.has(norm(key))) yes.push(key);
     else missing.push(key + " skill evidence");

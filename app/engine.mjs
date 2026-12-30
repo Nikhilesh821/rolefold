@@ -92,8 +92,8 @@ function goSkill(text) {
 
 // Do not let a keyword in a goal, denial or team-only claim become personal evidence.
 // Ambiguous sentences can be clarified in the verified text before saving.
-const uncertain = /\b(?:no|not|without|never|lack(?:s|ing)?|unfamiliar|none|haven['’]t|didn['’]t|don['’]t|studying|yet to|intend to|planning to|would like to|hoping to|aiming to|wish to|eager to|want to|will (?:use|study|explore)|beginning to learn|(?:want|plan|hope|intend|aim)(?:s|ning)? to (?:learn|study|use)|interested in|next semester|not yet|will learn|aspiring to|team (?:used|uses))\b|\blearning\b(?!\s+(?:model|algorithm|system|pipeline)s?\b)/i;
-const noExperience = /\b(?:zero|0(?:\.0+)?)\s+(?:(?:years?|months?|yrs?)\s+(?:of\s+)?)?(?:hands[- ]on\s+)?experience\b|\bexperience\s*[:=-]?\s*(?:zero|0(?:\.0+)?)(?!\.\d)\s*(?:years?|months?|yrs?)?\b/i;
+const uncertain = /\b(?:no|not|without|never|inexperienced|lack(?:s|ing)?|unfamiliar|none|haven['’]t|didn['’]t|don['’]t|studying|yet to|intend to|planning to|would like to|hoping to|aiming to|wish to|eager to|want to|will (?:use|study|explore)|beginning to learn|(?:want|plan|hope|intend|aim)(?:s|ning)? to (?:learn|study|use)|interested in|next semester|not yet|will learn|aspiring to|team (?:used|uses))\b|\blearning\b(?!\s+(?:model|algorithm|system|pipeline)s?\b)/i;
+const noExperience = /(?<![\d.])\b(?:zero|0(?:\.0+)?)\s+(?:years?|months?|yrs?|practical|professional|hands[- ]on)\b|(?<![\d.])\b(?:zero|0(?:\.0+)?)\s+(?:(?:years?|months?|yrs?)\s+(?:of\s+)?)?(?:hands[- ]on\s+)?experience\b|\bexperience\s*[:=-]?\s*(?:zero|0(?:\.0+)?)(?!\.\d)\s*(?:years?|months?|yrs?)?\b/i;
 const indirect = /\bwish\s*list\b|\b(?:my |our )?(?:colleagues?|teammates?|coworkers?) (?:used|use|uses|built|developed|managed|deployed)\b/i;
 
 export function supports(line, key) {
@@ -115,7 +115,7 @@ export function resumeEvidence(text) {
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (sectionTitle(line) || /^(?:skills|languages|stack):/i.test(line)) ignore = false;
-    if (/(?:^|\s)(?:learning goals|skills to learn|currently learning|future plans|no experience with|technologies to learn|tools to explore|want to learn)\s*:?$/i.test(line)) {
+    if (/(?:^|\s)(?:learning goals|interested in|no knowledge of|no experience (?:in|using)|unfamiliar with|skills to learn|currently learning|future plans|no experience with|technologies to learn|tools to explore|want to learn)\s*:?$/i.test(line)) {
       ignore = true;
     }
     if (ignore) continue;

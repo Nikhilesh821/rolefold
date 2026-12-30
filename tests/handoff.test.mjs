@@ -47,3 +47,11 @@ test("ZIP preserves approved bytes and answers without changing submission statu
   assert.match(await zip.file("answers.txt").async("string"), /test@example.invalid/);
   assert.equal(packet.status, "Prepared");
 });
+
+test("a summary requires a separate check of the original employer posting", () => {
+  const summary = { ...job, summary: true, needsCheck: true, checks: { confirmed: true } };
+  assert.throws(() => prepareApplication({ ...input, job: summary }), /Verify the original/);
+  const result = prepareApplication({ ...input, job: summary, verifiedPosting: true });
+  assert.equal(result.verifiedPosting, true);
+  assert.equal(result.status, "Prepared");
+});

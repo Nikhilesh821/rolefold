@@ -8,15 +8,17 @@ export function Approval({ profile, job, comparison, before, after, choice }) {
     "Full name": profile.name, Email: profile.email, Phone: profile.phone,
     "Available from": profile.start, "Why this role?": "",
   });
+  const [verifiedPosting, verifyPosting] = useState(false);
   const [selected, select] = useState("");
   const [approval, approve] = useState(null);
   const [state, setState] = useState("");
   const [error, setError] = useState("");
   const router = useRouter();
   const form = useRef(null);
+  const agreement = useRef(null);
   const version = selected || choice;
   const file = version === "Original" ? before : after;
-  const ready = !!choice && !!file?.blob && !(version === "Original" && comparison.original.superseded);
+  const ready = (!job.summary || verifiedPosting) && !!choice && !!file?.blob && !(version === "Original" && comparison.original.superseded);
   const approved = ready && approval?.file === file && approval?.answers === answers && approval?.comparison === comparison;
 
   async function save(event) {
@@ -28,9 +30,9 @@ export function Approval({ profile, job, comparison, before, after, choice }) {
     try {
       await recheck(job);
       if (!element.isConnected || !element.closest("dialog")?.open) return;
-      if (!element.querySelector('input[type="checkbox"]').checked)
+      if (!agreement.current?.checked)
         throw Error("The draft changed. Review it again.");
-      const entry = prepareApplication({ job, profile, comparison, choice: version, file, answers, approved });
+      const entry = prepareApplication({ job, profile, comparison, choice: version, file, answers, approved, verifiedPosting });
       await updateApps(profile.revision, (apps) => insertApplication(apps, entry));
       router.push("/applications");
     } catch (err) {
@@ -60,7 +62,10 @@ export function Approval({ profile, job, comparison, before, after, choice }) {
             </label>
           ))}
           <small>Review the résumé above. Complete employer questions and consent on the employer website. Saving keeps a copy in this browser and does not apply.</small>
-          <label className="check"><input type="checkbox" checked={!!approved} disabled={!ready}
+          {job.summary && <label className="check"><input type="checkbox" checked={verifiedPosting} required
+            onChange={(e) => { verifyPosting(e.target.checked); approve(null); }} />
+            I reopened the employer posting and verified it is active and matches this summary.</label>}
+          <label className="check"><input ref={agreement} type="checkbox" checked={!!approved} disabled={!ready}
             onChange={(e) => approve(e.target.checked ? { file, answers, comparison } : null)} />
             I approve these answers and the selected attachment.</label>
           <button className="primary" disabled={!approved}>{state ? "Checking posting…" : "Save approved packet"}</button>
