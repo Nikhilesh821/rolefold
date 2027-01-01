@@ -234,3 +234,23 @@ test("summary polling detects both server and scheduled writes and recomputes ex
   equalAt(now + 36 * 3600000 + 1);
   assert.equal(catalogSummary(db, now + 36 * 3600000 + 1).active, 0);
 });
+
+test("catalog responses preserve fresh history, board expiry, independent bodies and database isolation", async t => {
+  const { catalogResponse, loadBoards, catalog } = await import("../app/catalog.mjs");
+  const db = database(t)(), empty = database(t)(), now = Date.now();
+  const get = async time => {
+    const response = catalogResponse(db, time);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), JSON.parse(JSON.stringify({
+      ...catalog(loadBoards(db), false, time), history: history(db),
+    })));
+  };
+  await get(now);
+  await refreshRun(db, now, async board => ({jobs:board === "stripe" ? [{board,id:"1"}] : []}));
+  await Promise.all([get(now),get(now)]);
+  assert.equal((await catalogResponse(empty, now).json()).active, 0);
+  await get(now + 36*3600000 + 1);
+  await get(now);
+  db.exec("DELETE FROM refresh_history");
+  await get(now);
+});

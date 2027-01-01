@@ -75,11 +75,11 @@ export function loadBoards(db) {
   return table.map((board) => records.get(board) || empty(board));
 }
 
-// Keep only small count rows for polling. Local writes change total_changes,
+// Reuse count rows for polling. Local writes change total_changes,
 // while another connection (e.g. the daily worker) changes data_version.
 // Evaluate expiry on every request, even if there have been no writes.
 const summaries = new WeakMap();
-export function catalogSummary(db, now = Date.now()) {
+function snapshots(db) {
   const version = db.prepare("PRAGMA data_version").get().data_version;
   const writes = db.prepare("SELECT total_changes() AS writes").get().writes;
   let cached = summaries.get(db);
@@ -92,7 +92,29 @@ export function catalogSummary(db, now = Date.now()) {
     cached = { version, writes, rows };
     summaries.set(db, cached);
   }
-  return catalog(cached.rows, true, now);
+  return cached;
+}
+export function catalogSummary(db, now = Date.now()) {
+  return catalog(snapshots(db).rows, true, now);
+}
+
+// The response contains only the public feed and refresh counters. Never put
+// candidate-specific responses in this cache. A new DB generation discards it.
+export function catalogResponse(db, now = Date.now()) {
+  const cache = snapshots(db);
+  // Re-evaluate freshness using the same rules as the full catalog, even on
+  // clock changes. Records and run history are immutable within a generation.
+  const states = catalog(cache.rows, true, now).sources.map(s => s.state).join(",");
+  let body = cache.body;
+  if (!body || cache.states !== states) {
+    const data = { ...catalog(loadBoards(db), false, now), history: history(db) };
+    body = Buffer.from(JSON.stringify(data));
+    cache.states = states;
+    cache.body = body.length <= 16 * 1024 * 1024 ? body : undefined;
+  }
+  return new Response(body, { headers: {
+    "Content-Type": "application/json", "Cache-Control": "no-store",
+  } });
 }
 
 // Coalesce concurrent refreshes within the same Next.js server process.

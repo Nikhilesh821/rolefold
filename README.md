@@ -150,4 +150,4 @@ Send the refresh request from the same origin with the header `X-Rolefold-Refres
 | `npm run lint` | Static checks with warnings treated as errors |
 | `npm run check` | Lint, tests and production build |
 
-The release review passed 154 automated tests. The suite does not require mailbox access. Test live Google consent separately with an authorized account before relying on the integration.
+The release review passed 155 automated tests. The suite does not require mailbox access. Test live Google consent separately with an authorized account before relying on the integration.
