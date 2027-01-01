@@ -55,3 +55,9 @@ test("a summary requires a separate check of the original employer posting", () 
   assert.equal(result.verifiedPosting, true);
   assert.equal(result.status, "Prepared");
 });
+
+test("the posting recheck refuses mismatched source identity, closures and publication changes", async () => {
+  for (const patch of [{ board: "other" }, { remoteId: 42 }, { closed: true }, { unavailable: true },
+    { updated: "2027-01-01" }, { published: "2027-01-01" }])
+    await assert.rejects(recheck(job, async () => Response.json({ ...raw, ...patch })));
+});

@@ -36,6 +36,8 @@ export function Approval({ profile, job, comparison, before, after, choice }) {
       await updateApps(profile.revision, (apps) => insertApplication(apps, entry));
       router.push("/applications");
     } catch (err) {
+      approve(null);
+      verifyPosting(false);
       setState("");
       setError(err.message);
     }

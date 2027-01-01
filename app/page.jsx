@@ -190,7 +190,7 @@ export default function Jobs() {
   const counts = { eligible: 0, review: 0, excluded: 0 };
   if (profile) for (const row of screened) counts[row.status]++;
   const status = profile && !filters.savedOnly ? filters.status || "eligible" : "";
-  const sort = filters.sort || (profile ? "best" : "recent");
+  const sort = filters.sort || (profile ? (String(profile.exp) === "0" && status === "review" ? "entry" : "best") : "recent");
   const visible = useMemo(() => filterJobs(screened, { ...filters, sort, status }, saved),
     [screened, filters, sort, status, saved]);
   const job = visible.find((item) => item.id === selected) || visible[0];
@@ -283,6 +283,7 @@ export default function Jobs() {
         </select>
         <select aria-label="Order results" value={sort} onChange={(e) => change({ sort: e.target.value })}>
           {profile && <option value="best">Best match</option>}
+          {profile && <option value="entry">Early career first</option>}
           <option value="recent">Latest updates</option><option value="company">Company A–Z</option>
         </select>
       </div>
@@ -323,6 +324,7 @@ export default function Jobs() {
                   <strong>{row.title}</strong>
                   <span className="place"><MapPin />{row.city}</span>
                   {!!payLabels(row.terms).length && <span className="place">{payLabels(row.terms).join(" · ")}</span>}
+                  {row.entryHint && <small>{row.entryHint}</small>}
                   {!!row.checks?.pass && !!row.checks.yes.length && <small>Meets {row.checks.yes.slice(0, 3).join(" · ")}</small>}
                   {row.checks && <span className={"status " + row.status}>
                     {labels[row.status]}{row.coverage.score !== null && " · " + row.coverage.score + "% résumé coverage"}
@@ -350,9 +352,10 @@ export default function Jobs() {
                 <button className="outline" onClick={() => change(defaults)}>Browse all jobs</button></>
             : status && !counts[status] ? <><h2>No jobs in “{labels[status]}”</h2>
                 {status === "eligible" && counts.review > 0 ?
+                  <><p>Some requirements still need checking. Only confirmed matches appear here.</p>
                   <button className="outline" onClick={() => change({ status: "review" })}>
                     Review requirements for {counts.review} {counts.review === 1 ? "job" : "jobs"}
-                  </button> : <p>Check another category or <Link href="/profile">review your profile</Link>.</p>}</>
+                  </button></> : <p>Check another category or <Link href="/profile">review your profile</Link>.</p>}</>
             : <><h2>No jobs match these filters</h2>
                 <button className="outline" onClick={() => change(defaults)}><X />Clear filters</button></>}
         </div>

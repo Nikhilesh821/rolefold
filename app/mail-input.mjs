@@ -133,6 +133,9 @@ export async function readGmail(
   days = 90,
 ) {
   if (!token) throw Error("Connect Gmail to continue.");
+  // A worker failure must end the whole scan, including sibling requests.
+  const stop = new AbortController();
+  signal = AbortSignal.any([signal, stop.signal]);
   const get = async (path, search) => {
     signal.throwIfAborted();
     const res = await request(
@@ -147,6 +150,7 @@ export async function readGmail(
         redirect: "error",
       },
     );
+    signal.throwIfAborted();
     if (res.status === 401)
       throw Error("Google access expired. Sign in again.");
     if (res.status === 403)
@@ -157,6 +161,7 @@ export async function readGmail(
       throw Error("Gmail is busy. Wait before checking again.");
     if (!res.ok) throw Error("Could not read Gmail. No statuses were changed.");
     const data = await res.json();
+    signal.throwIfAborted();
     if (!data || typeof data !== "object" || data.error || Array.isArray(data))
       throw Error("Invalid Gmail response.");
     return data;
@@ -219,7 +224,13 @@ export async function readGmail(
       });
     }
   }
-  await Promise.all([worker(), worker(), worker()]);
+  try {
+    await Promise.all([worker(), worker(), worker()]);
+    signal.throwIfAborted();
+  } catch (error) {
+    stop.abort();
+    throw error;
+  }
   return { rows, limited: limited || ids.size > 60 };
 }
 export async function parseEmail(file) {

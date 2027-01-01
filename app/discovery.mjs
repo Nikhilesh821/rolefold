@@ -3,7 +3,8 @@ import { norm } from "./engine.mjs";
 const minute = 60_000;
 const maxCatalogAge = 36 * 60 * minute;
 
-export const refreshDue = (source, now) => !source.checked ||
+export const refreshDue = (source, now) => !source.checked || source.state === "stale" ||
+  (source.state === "ok" && now - (source.reviewed ?? source.jobs?.[0]?.reviewed ?? now) > maxCatalogAge) ||
   now - source.checked >= (source.state === "ok" ? 10 : 1) * minute;
 
 export const sourceState = (source, now) =>
@@ -76,7 +77,9 @@ export function filterJobs(jobs, { query = "", board, mode, savedOnly, sort, sta
       workMode(job), job.description].join(" "));
     return terms.every((term) => text.includes(term));
   }).sort((a, b) =>
-    (sort === "best" && (a.cityRank - b.cityRank ||
+    (sort === "entry" && (Number(!!b.entryHint) - Number(!!a.entryHint) ||
+      Number(b.exp === "0") - Number(a.exp === "0"))) ||
+    ((sort === "best" || sort === "entry") && (a.cityRank - b.cityRank ||
       (b.coverage?.score ?? -1) - (a.coverage?.score ?? -1))) ||
     (sort === "company" ? a.company.localeCompare(b.company) : updated(b) - updated(a)) ||
     a.title.localeCompare(b.title) || a.id.localeCompare(b.id),

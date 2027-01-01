@@ -1,4 +1,4 @@
-import { employers, provider, webBoards } from "./boards.mjs";
+import { direct, employers, provider, webBoards } from "./boards.mjs";
 import { refreshDue, sourceState } from "./discovery.mjs";
 import { readSource } from "./sources.mjs";
 const empty = (board) => ({
@@ -72,7 +72,11 @@ export function loadBoards(db) {
 
 // Coalesce concurrent refreshes within the same Next.js server process.
 const active = new WeakMap();
-export async function refreshBoards(db, now = Date.now(), read = readSource) {
+export async function refreshBoards(db, now, read) {
+  return (await refreshRun(db, now, read)).rows;
+}
+
+export async function refreshRun(db, now = Date.now(), read = readSource) {
   if (active.has(db)) return active.get(db);
   const pending = scan(db, now, read);
   active.set(db, pending);
@@ -85,6 +89,10 @@ export async function refreshBoards(db, now = Date.now(), read = readSource) {
 
 async function scan(db, now, read) {
   const todo = loadBoards(db).filter((row) => refreshDue(row, now));
+  // Count actual feed attempts separately from reused snapshots and local files.
+  const importsChecked = todo.filter((row) => Object.hasOwn(webBoards, row.board)).length;
+  const attempted = todo.length - importsChecked;
+  const refresh = { attempted, succeeded: 0, failed: 0, cached: direct.length - attempted, importsChecked };
   const save = db.prepare(upsert);
   async function worker() {
     while (todo.length) {
@@ -99,12 +107,19 @@ async function scan(db, now, read) {
         // Keep the last successful baseline so a temporary outage never counts as a closure.
         row = nextSnapshot(previous, null, now);
       }
+      if (!Object.hasOwn(webBoards, row.board)) {
+        if (row.state === "ok") refresh.succeeded++;
+        else refresh.failed++;
+      }
       save.run(row.board, row.checked, row.success, row.state, JSON.stringify(row.jobs),
         row.added, row.removed);
     }
   }
-  await Promise.all(Array.from({ length: 4 }, worker));
-  return loadBoards(db);
+  // Wait for every writer before releasing a shared run or closing the CLI database.
+  const workers = await Promise.allSettled(Array.from({ length: 4 }, worker));
+  const error = workers.find((w) => w.status === "rejected");
+  if (error) throw error.reason;
+  return { rows: loadBoards(db), refresh };
 }
 
 export function catalog(rows, summary = false, now = Date.now()) {

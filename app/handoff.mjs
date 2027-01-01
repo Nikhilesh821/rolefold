@@ -9,7 +9,10 @@ export async function recheck(job, request = fetch) {
   const res = await request("/api/posting?" + params, { cache: "no-store", signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw Error("Posting unavailable. Refresh Jobs and check the employer site.");
   const fresh = await res.json();
-  if (["id", "company", "title", "city", "link", "description", "workplace", "employment", "summary", "reviewed"]
+  if (!fresh || fresh.closed || fresh.unavailable)
+    throw Error("Posting unavailable. Refresh Jobs and check the employer site.");
+  if (["id", "board", "remoteId", "company", "title", "city", "link", "description",
+    "workplace", "employment", "summary", "reviewed", "updated", "published"]
     .some((key) => job[key] !== fresh[key])) {
     throw Error("Posting changed. Refresh Jobs and review the new requirements.");
   }

@@ -36,7 +36,10 @@ export function partnerRows(board, data) {
         j.additionalPlain,
       ].join("\n"),
     }));
-  if (provider(board) === "SmartRecruiters")
+  if (provider(board) === "SmartRecruiters") {
+    if (!Array.isArray(data?.content) || data.content.some((row) =>
+      !row?.visibility || (row.visibility === "PUBLIC" && !row.company?.identifier)))
+      throw Error("Incomplete posting records");
     return data.content
       .filter(
         (j) =>
@@ -64,6 +67,7 @@ export function partnerRows(board, data) {
           .join(" · "),
         summary: true,
       }));
+  }
   if (board === "amazon")
     return data.jobs.map((j) => ({
       id: j.id_icims,

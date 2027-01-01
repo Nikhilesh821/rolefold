@@ -4,7 +4,7 @@ import { isCurrent, jobType, workMode } from "./discovery.mjs";
 
 const optionalHeading = /^(?:preferred qualifications|bonus points|good to have|nice to have|preferred skills)\s*:?$/i;
 const requiredHeading = /^(?:requirements|required qualifications|minimum qualifications|what you need|must have|required skills|mandatory skills|eligibility|qualifications)\s*:?$/i;
-const optionalText = /\b(?:preferred|preferably|bonus|optional|nice to have|good to have|a plus|up to|at most|maximum|not (?:required|mandatory|necessary)|or equivalent)\b/i;
+const optionalText = /\b(?:preferred|preferably|ideally|bonus|optional|nice to have|good to have|a plus|up to|at most|maximum|not (?:required|mandatory|necessary)|or equivalent)\b/i;
 const skillHeader = /^(?:must have|required skills|mandatory skills)\s*:\s*/i;
 const skillSuffix = /\s+(?:(?:is|are)\s+)?(?:required|mandatory)$/i;
 
@@ -23,12 +23,12 @@ function skillList(value) {
 }
 
 const yearWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const duration = /(?<![\d.])\b(\d{1,2}(?:\.\d+)?)\s*(?:\+|and above)?\s*(?:(?:to|[-–—])\s*\d+\s*)?(?:years?|yrs?)\b/gi;
-const experienceAfter = /^(?:of )?(?:(?:relevant|professional|industry|work|hands[- ]on|full[- ]time|software|engineering|management|development|prior|programming|commercial|related|practical|backend|frontend|technical|full[- ]stack) ){0,5}experience\b/i;
+const duration = /(?<![\d.])\b(\d{1,2}(?:\.\d+)?)\s*(?:\+|plus|and above)?\s*(?:(?:to|[-–—])\s*\d+\+?\s*)?(?:years?|yrs?)\b/gi;
+const experienceAfter = /^(?:of )?(?:(?:relevant|professional|industry|work|hands[- ]on|full[- ]time|software|engineering|management|development|prior|programming|commercial|related|practical|backend|frontend|technical|full[- ]stack|non[- ]internship|support|IT|ML|AI|ML\/AI|applied|research|strong|people|analytics|overall|proven|progressive|database|embedded|firmware|team|security|cybersecurity|enterprise|sales|offensive|backend or full[- ]stack) ){0,5}experience\b/i;
 const workDomain = /^(?:(?:of|in) (?:technical program management|project management|product management|pre[- ]?sales|software (?:testing|engineering|development)|data (?:engineering|analysis|science)|(?:backend|frontend|full[- ]stack) development)|(?:building|shipping|developing|testing) (?:production )?(?:software|applications|services))\b/i;
-const experienceBefore = /\bexperience\s*(?::|of|minimum of|at least)?$/i;
+const experienceBefore = /\bexperience\s*(?::|of)?\s*(?:minimum of|at least)?$/i;
 const businessHistory = /\b(?:we have|our (?:company|firm|team) has|as a team|years? in business)\b/i;
-const alternativePath = /\bor\s+(?:(?:at least|minimum)\s+)?\d+\+?\s*(?:yrs?|years?)\b|\bor\b.*\b(?:degree|bachelor|master|phd)\b/i;
+const alternativePath = /\bor\s+(?:(?:at least|minimum)\s+)?\d+(?:\s*[-–—]\s*\d+)?\+?\s*(?:yrs?|years?)\b|\bor\b.*\b(?:degree|bachelor|master|phd)\b/i;
 
 // Recognize candidate requirements, never a bare time span. The gate can rule
 // out insufficient total experience but can't confirm domain expertise.
@@ -55,8 +55,17 @@ function minimumExperience(clauses) {
   if (minimums.length) return String(Math.max(...minimums));
 }
 
+// A bound is enforceable only when the whole line describes experience.
+// Domain-specific prose, competing ranges and alternatives still need review.
+function experienceRange(line) {
+  const hit = line.match(/^(?:experience\s*:\s*(\d{1,2})\s*(?:to|[-–—])\s*(\d{1,2})\s*(?:yrs?|years?)|(\d{1,2})\s*(?:to|[-–—])\s*(\d{1,2})\s*(?:yrs?|years?) of experience(?: required)?)$/i);
+  if (!hit) return null;
+  const low = Number(hit[1] ?? hit[3]), high = Number(hit[2] ?? hit[4]);
+  return high >= low ? { low, high } : null;
+}
+
 export function splitJobs(input) {
-  const pieces = input.replace(/&(?:amp;)?nbsp;/gi, " ").split(/\n|;|(?<=[.!?])\s+(?=[A-Za-z])/);
+  const pieces = input.replace(/&(?:amp;)?nbsp;/gi, " ").split(/\n|;|(?<=[.!?])\s+(?=[A-Za-z0-9])/);
   const required = [], must = new Set(), alternatives = [];
   let optional = false, skillSection = false;
   for (const piece of pieces) {
@@ -74,7 +83,7 @@ export function splitJobs(input) {
     const independent = line
       .replace(/\s+\(([^()]+\s+(?:preferred|optional|a plus))\)$/i, ", $1")
       .replace(/\b(required|mandatory)\s+(?:and|but)\s+(?=[^,]+\b(?:preferred|optional|a plus)\b)/i, "$1, ");
-    const clauses = independent.split(/,\s+(?=[^,]*\b(?:preferred|optional|a plus|is mandatory|is required|bonus|nice to have)\b)/i);
+    const clauses = independent.split(/,\s+(?=[^,]*\b(?:preferred|(?:preferably|ideally)\s+(?:in|with|using|at|within)|optional|a plus|is mandatory|is required|bonus|nice to have)\b)/i);
     for (const clause of clauses) {
       const explicit = skillHeader.test(clause) || skillSuffix.test(clause);
       if ((optional && !explicit) || optionalText.test(clause)) {
@@ -96,6 +105,7 @@ export function splitJobs(input) {
   }
   const text = required.join("\n");
   const experience = minimumExperience(required);
+  const ranges = required.map(experienceRange).filter(Boolean);
   // A year range can describe a single academic year or several accepted cohorts.
   // Retain a manual check instead of treating one endpoint as the entire rule.
   const yearRange = /\b20\d\d\s*(?:[-–—]|to)\s*20\d\d\b/i;
@@ -114,6 +124,7 @@ export function splitJobs(input) {
       )
         ? "0"
         : ""),
+    ...(ranges.length === 1 && Number(experience) === ranges[0].low ? { maxExp: ranges[0].high } : {}),
     gpa: grades.length ? String(Math.max(...grades)) : "",
     years: batch ? (batch[1] || batch[2]).match(/20\d\d/g).join(", ") : "",
     must: [...must].join(", "),
@@ -167,6 +178,7 @@ function explicitOnly(s) {
     !repeated &&
     parts.some((x) => /freshers|experience|class of|batch of/i.test(x)) &&
     parts.every((x) =>
+      experienceRange(x) ||
       (skillHeader.test(x) && skillList(x.replace(skillHeader, ""))) ||
       /^(?:minimum qualifications|requirements|eligibility|qualifications):?$|^freshers (?:welcome|eligible|can apply)$|^no experience required$|^(?:minimum |at least )?\d{1,2}\+? years? of experience(?: required)?$|^(?:class|batch) of 20\d\d$|^(?:minimum )?cgpa(?: of|:)? (?:10|\d(?:\.\d+)?)(?:\/10)?$/i.test(
         x,
@@ -207,12 +219,36 @@ export function payLabels(terms) {
   });
 }
 
+const seniorTitle = /\b(?:senior|sr|staff|principal|lead|manager|director|head|architect)\b/i;
+
+// These hints affect ordering only. A title alone is never proof of eligibility.
+function entryHint(title, info, kind) {
+  if (seniorTitle.test(title) || Number(info.exp) > 0) return "";
+  if (info.exp === "0") return "Experience starts at 0 years";
+  if (kind === "Internship") return "Internship";
+  if (/\b(?:freshers?|new grad(?:uate)?|graduate|entry[- ]level|campus|junior|trainee|apprentice)\b/i.test(title))
+    return "Early-career title";
+  return "";
+}
+
 export function prepareJob(raw) {
   const description = raw.description || "";
+  const title = raw.title || "";
   const info = splitJobs(description);
+  const kind = jobType(raw);
+  // Check advertised title constraints separately so an optional section at
+  // the end of the description cannot suppress them.
+  const titleRules = /\b(?:years?|yrs?|20\d\d|cgpa|cpi)\b/i.test(title) ? splitJobs(title) : null;
+  if (titleRules) {
+    if (+titleRules.exp > +info.exp) info.exp = titleRules.exp;
+    if (+titleRules.gpa > +info.gpa) info.gpa = titleRules.gpa;
+    if (titleRules.years && !info.years) info.years = titleRules.years;
+    else if (titleRules.years && info.years !== titleRules.years) info.titleYears = titleRules.years;
+  }
   return {
-    ...raw, ...info, mode: workMode(raw), kind: jobType(raw),
-    terms: offerTerms(description), flags: attention(description), needsCheck: !!raw.summary || !explicitOnly(description),
+    ...raw, ...info, mode: workMode(raw), kind, entryHint: entryHint(title, info, kind),
+    terms: offerTerms(description), flags: attention(description),
+    needsCheck: !!raw.summary || !!titleRules || seniorTitle.test(title) || !explicitOnly(description),
   };
 }
 
@@ -270,8 +306,12 @@ export function gate(p, j, index = profileIndex(p), confirmed = false, now = Dat
   const years = list(j.years);
   if (years.length)
     check(p.year, years.includes(String(p.year)), "Graduation in " + years.join(" or "), "Graduation year");
+  if (j.titleYears && p.year && !list(j.titleYears).includes(String(p.year)))
+    fail.push("Graduation year in title: " + j.titleYears);
   if (j.exp !== "" && j.exp != null)
     check(p.exp, +p.exp >= +j.exp, +j.exp ? j.exp + "+ years of experience" : "Freshers welcome", "Experience in years");
+  if (j.maxExp != null && p.exp !== "" && p.exp != null && +p.exp > j.maxExp)
+    fail.push("Maximum experience of " + j.maxExp + " years");
   if (j.gpa)
     check(p.gpa, +p.gpa >= +j.gpa, "Minimum CGPA of " + j.gpa, "CGPA out of 10");
 
@@ -292,7 +332,8 @@ export function gate(p, j, index = profileIndex(p), confirmed = false, now = Dat
   }
   if (j.kind === "Internship" || j.terms?.stipend) {
     payCheck("stipend", "monthly stipend of at least ₹" + p.stipend);
-  } else {
+  }
+  if (j.kind !== "Internship" || j.terms?.pay || j.terms?.fixed) {
     payCheck("pay", "CTC of at least ₹" + p.pay + " LPA");
     payCheck("fixed", "fixed pay of at least ₹" + p.fixed + " LPA");
   }

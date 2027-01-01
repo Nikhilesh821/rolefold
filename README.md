@@ -32,7 +32,7 @@ The server keeps public snapshots in `.rolefold/listings.sqlite`. Each board has
 
 ### Refreshing and importing listings
 
-Run `npm run refresh` for a one-time check against the same database as the app. A failed automatic feed gives a nonzero exit status. For daily checks, keep `npm run daily` running alongside the app or schedule the one-time command in the project directory. It checks immediately and every 24 hours while running. The JSON log distinguishes feed failures and missing imports. Starting the web server alone does not install a background task.
+Run `npm run refresh` for a one-time check against the same database as the app. A failed automatic feed gives a nonzero exit status. For daily checks, keep `npm run daily` running alongside the app or schedule the one-time command in the project directory. It checks immediately and every 24 hours while running. Daily mode retries once after a minute if an automatic feed fails. The JSON log and Board status separate automatic attempts, successful reads, failures, boards skipped during cooldown and local import checks. A cached result can show available jobs even when the run attempted zero automatic feeds. Starting the web server alone does not install a background task.
 
 Some company search pages and SmartRecruiters return a limited results window. A listing disappearing from that window does not prove the job closed. Review the original employer page before submitting. The first lookup can take several minutes on slow networks. A cold start shows early results when available.
 
@@ -59,9 +59,10 @@ Save a profile, then return to **Jobs**. Matching runs locally in the browser. T
 - **Eligible** contains roles that pass the checks below or whose remaining conditions you have confirmed. This is a screening aid. The employer determines actual eligibility.
 - **Needs review** separates missing profile details from unclear posting requirements. Open the posting and check the full description before confirming. You can undo a review. Manual confirmations are temporary and reset when the list reloads. They cannot override missing profile evidence or a detected conflict.
 - **Excluded** explains conflicts with minimum experience, graduation year, CGPA on a 10-point scale, job title keywords, strict city choices, work mode or posting freshness. Bookmarks keep their current eligibility label.
+- **Early career first** brings postings with a zero-year minimum, internships and early-career titles to the top. This is the default order in Needs review for a profile with zero years of experience. These clues affect sorting only. A summary or unclear requirement still needs review.
 - **Best match** uses your city order, then résumé coverage, then listing recency. Expand the percentage to see supporting lines. For example, evidence for Python and SQL out of three recognized skills gives 67% coverage. Preferred skills count toward coverage. Adding a confirmed skill can resolve a required skill check without changing the résumé score.
 
-Only simple, structured descriptions can pass automatically. Free-form descriptions, ambiguous alternatives, education, work authorization, availability and compensation may require manual checks. Clearly labelled CTC and fixed pay in LPA, monthly INR stipends and ISO start dates such as `2027-09-01` are checked against the profile. Disclosed maximums below your minimum block approval even if you allow undisclosed compensation. A range crossing your minimum requires review. Check other wording manually. The parser uses a fixed skill vocabulary and can miss or misinterpret wording. An empty skill list has no score. No application is submitted.
+Only simple, structured descriptions can pass automatically. A standalone line such as “Experience: 0–1 years” checks both ends of the range. Senior titles and conditions in titles trigger additional review. Free-form descriptions, ambiguous alternatives, education, work authorization, availability and compensation may require manual checks. Clearly labelled CTC and fixed pay in LPA, monthly INR stipends and ISO start dates such as `2027-09-01` are checked against the profile. Disclosed maximums below your minimum block approval even if you allow undisclosed compensation. A range crossing your minimum requires review. Check other wording manually. The parser uses a fixed skill vocabulary and can miss or misinterpret wording. An empty skill list has no score. No application is submitted.
 
 ## Phase 4 · Résumé tailoring
 
@@ -70,7 +71,7 @@ Open an eligible role and choose **Tailor résumé**. Compare the original and s
 ## Phase 5 · Application review
 
 1. Choose **Review application packet**, select a résumé and edit the answers. Editing clears earlier approval.
-2. Approve the packet. Rolefold rechecks the current source record and eligibility before saving it. For imported summaries this checks the latest local import, so you must also verify the original page. If the posting changed, review it again.
+2. Approve the packet. Rolefold rechecks the current source record and eligibility before saving it. For imported summaries this checks the latest local import, so you must also verify the original page. If the posting, publication date or source identity changed, refresh Jobs and review it again. Failed rechecks clear approval.
 3. In **Applications**, download the ZIP containing your résumé and `answers.txt`. Complete the employer’s form yourself.
 4. Confirm submission in **Applications** only after sending the form. A prepared packet does not count as an application. Tracked posting IDs and links are hidden from Jobs while their records exist in Applications.
 
@@ -85,7 +86,7 @@ With a saved packet, open **Applications → Review email updates**. Paste a mes
 3. Enter the **public web client ID** under **Optional Gmail scan**. Alternatively, set `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in an untracked `.env.local` before starting or building. Never put a client secret or token in a public variable or commit one.
 4. Click **Load Google sign-in**, then **Authorize and scan Gmail**. Review Google's consent screen. This action starts a scan after approval.
 
-The [Gmail read-only scope](https://developers.google.com/workspace/gmail/api/auth/scopes) allows reading the entire mailbox. The app limits its search to tracked companies over 90 days and requests headers and snippets for up to 60 messages. Tokens stay in memory during the scan. There is no background synchronization or email sending. You can [remove Google access](https://myaccount.google.com/connections).
+The [Gmail read-only scope](https://developers.google.com/workspace/gmail/api/auth/scopes) allows reading the entire mailbox. The app limits its search to tracked companies over 90 days and requests headers and snippets for up to 60 messages. Tokens stay in memory during the scan. Cancellation or a failed message read stops the remaining requests and discards partial results. There is no background synchronization or email sending. You can [remove Google access](https://myaccount.google.com/connections).
 
 ## Phase 7 · Workspace protection
 
@@ -122,4 +123,4 @@ Send the refresh request from the same origin with the header `X-Rolefold-Refres
 | `npm run lint` | Static checks with warnings treated as errors |
 | `npm run check` | Lint, tests and production build |
 
-The release review passed 129 automated tests. The suite does not require mailbox access. Test live Google consent separately with an authorized account before relying on the integration.
+The release review passed 143 automated tests. The suite does not require mailbox access. Test live Google consent separately with an authorized account before relying on the integration.

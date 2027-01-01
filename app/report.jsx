@@ -13,6 +13,9 @@ export function BoardReport({ data }) {
         {data.responded} of {boards.length} boards available
         <ChevronDown />
       </summary>
+      {data.refresh && <p className="sub" role="status">
+        Last refresh · {data.refresh.succeeded} automatic feeds succeeded · {data.refresh.failed} failed · {data.refresh.cached} skipped during cooldown · {data.refresh.importsChecked} local imports checked
+      </p>}
       <div className="board-grid">
         {boards.map((s) => (
           <div className="board" key={s.board}>

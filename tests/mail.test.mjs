@@ -379,3 +379,32 @@ test("an interview message cannot supply the missing application date", () => {
   assert.throws(() => commit(appList, { submittedAt: undefined }), /submission time/);
   assert.equal(commit()[0].applied, date - 600000);
 });
+
+test("failed metadata reads cancel the other Gmail workers before fetching more messages", async () => {
+  let reads = 0, cancelled = 0;
+  const request = async (url, { signal }) => {
+    if (new URL(url).searchParams.has("q"))
+      return Response.json({ messages: Array.from({ length: 12 }, (_, id) => ({ id: String(id) })) });
+    reads++;
+    if (reads === 1) return new Response("", { status: 403 });
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(Response.json({ id: "late", payload: { headers: [] } })), 100);
+      signal.addEventListener("abort", () => {
+        cancelled++;
+        clearTimeout(timer);
+        reject(signal.reason);
+      }, { once: true });
+    });
+  };
+  await assert.rejects(readGmail("mock", appList, signal, request), /denied/);
+  assert.equal(reads, 3);
+  assert.equal(cancelled, 2);
+});
+
+test("cancelling a scan discards results even if a pending response ignores cancellation", async () => {
+  const controller = new AbortController();
+  await assert.rejects(readGmail("mock", appList, controller.signal, async () => {
+    controller.abort();
+    return Response.json({ resultSizeEstimate: 0 });
+  }), { name: "AbortError" });
+});
