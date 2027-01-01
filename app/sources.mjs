@@ -101,7 +101,10 @@ export const validId = (board, id) =>
 export async function readSource(board, request = fetch) {
   if (!Object.hasOwn(employers, board)) throw Error("Unknown employer");
   const type = provider(board);
-  if (Object.hasOwn(webBoards, board)) return readImport(board);
+  if (Object.hasOwn(webBoards, board)) {
+    const url = process.env["ROLEFOLD_IMPORT_" + board.toUpperCase()];
+    return url ? readReviewedFeed(board, url, request) : readImport(board);
+  }
   if (!["Greenhouse", "Ashby"].includes(type)) {
     const html = board === "google" || board === "capgemini";
     const response = await request(publicFeed(board), {
@@ -183,13 +186,43 @@ export function webPostings(board, rows) {
   return jobs;
 }
 
-// Only local, explicitly reviewed data can populate web sources. Re-reading
-// the same file must never extend the lifetime of a review.
+// Only an operator-configured, reviewed dataset can supply an import.
+// Never follow a browser-provided URL or refresh the original review date.
+export async function readReviewedFeed(board, url, request = fetch, now = Date.now()) {
+  if (!Object.hasOwn(webBoards, board) || !https(url)) throw Error("Invalid reviewed source");
+  const response = await request(url, {
+    headers: { Accept: "application/json" }, cache: "no-store", credentials: "omit",
+    redirect: "error", signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok || !response.body) throw Error("Import unavailable");
+  const reader = response.body.getReader();
+  const text = new TextDecoder("utf-8", { fatal: true });
+  let body = "", size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 200000) throw Error("Import too large");
+      body += text.decode(value, { stream: true });
+    }
+    return reviewedRows(board, JSON.parse(body + text.decode()), now);
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+
 export async function readImport(board, directory = join(process.cwd(), ".rolefold"), now = Date.now()) {
   if (!Object.hasOwn(webBoards, board)) throw Error("Unknown import");
   const file = join(directory, board + ".json");
   if ((await stat(file)).size > 200000) throw Error("Import too large");
-  const { reviewedAt, rows } = JSON.parse(await readFile(file, "utf8"));
+  return reviewedRows(board, JSON.parse(await readFile(file, "utf8")), now);
+}
+
+function reviewedRows(board, { reviewedAt, rows }, now) {
+  if (typeof reviewedAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(reviewedAt))
+    throw Error("Invalid UTC review time");
   const reviewed = Date.parse(reviewedAt);
   if (!Number.isFinite(reviewed) || reviewed > now || now - reviewed > 36 * 3600000)
     throw Error("Review expired");

@@ -1,4 +1,5 @@
 "use client";
+import { Receipt } from "../direct.jsx";
 import { MailReview } from "../mail-review.jsx";
 import { undoMail } from "../mail-status.mjs";
 import Link from "next/link";
@@ -30,6 +31,7 @@ function Application({ app, change, busy }) {
         <a className="primary" href={job.link} target="_blank" rel="noreferrer">Employer site <ExternalLink /></a>
       </div>
       {warning && <span role="alert">{warning}</span>}
+      <Receipt {...{ app, change, busy }} />
       <details><summary>Approved answers and history</summary>
         {Object.entries(app.answers).map(([q,v]) => <p key={q}>{q} · {v || "—"}</p>)}
         <ol>{app.timeline.map((event, i) => <li key={i}>{timestamp(event.date)} · {event.status}{event.reverted ? " (reversed)" : ""}</li>)}</ol>
@@ -62,9 +64,9 @@ export default function Applications() {
   const { apps, change, ready, busy, error } = useWorkspace();
   return <main>
     <div className="title"><h1>Applications</h1></div>
-    <p>Prepared packets stay on this device. Only mark Applied after submitting at the employer site.</p>
+    <p>Manual packets stay on this device. Confirm only completed submissions. Direct submissions require a receipt.</p>
     {error && <p role="alert">{error}</p>}
-    {!!apps.length && <MailReview {...{ apps, change, busy }} />}
+    {ready && <MailReview {...{ apps, change, busy }} />}
     {!ready ? <p>Loading…</p> : !apps.length ?
       <p className="panel block">No packets yet. Select an eligible job, then Tailor résumé and Review application packet. <Link href="/">Find jobs</Link></p> :
       <div className="records">{apps.map((app) =>

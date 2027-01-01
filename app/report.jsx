@@ -14,8 +14,16 @@ export function BoardReport({ data }) {
         <ChevronDown />
       </summary>
       {data.refresh && <p className="sub" role="status">
-        Last refresh · {data.refresh.succeeded} automatic feeds succeeded · {data.refresh.failed} failed · {data.refresh.cached} skipped during cooldown · {data.refresh.importsChecked} local imports checked
+        Last refresh · {data.refresh.succeeded} automatic feeds succeeded · {data.refresh.failed} failed · {data.refresh.cached} skipped during cooldown · {data.refresh.importsChecked} reviewed imports checked
       </p>}
+      {data.history?.length > 0 && <details className="runs">
+        <summary>Refresh history · {data.history.length} recent runs</summary>
+        <ol>{data.history.map((run) => <li key={run.id}>
+          <strong>{timestamp(run.started)} · {run.source}</strong>
+          <small>{run.attempted ? run.succeeded + " of " + run.attempted + " feeds succeeded" : "No automatic feeds checked"}
+            {" · "}{run.failed} failed · {run.importsAvailable} imports available · {run.jobs} openings</small>
+        </li>)}</ol>
+      </details>}
       <div className="board-grid">
         {boards.map((s) => (
           <div className="board" key={s.board}>

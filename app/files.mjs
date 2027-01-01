@@ -1,3 +1,4 @@
+import { limit, packBackup, unpackBackup, validAlias } from "./backup.mjs";
 import { deriveKey, randomSalt, seal, unseal } from "./vault.mjs";
 
 export async function readFile(file) {
@@ -83,7 +84,8 @@ function exchange(key, expected, next, migrate) {
             store.put({ locked: true, revision: migrate + 1 }, "personal");
             store.add(next, key);
           };
-        } else store.put(next, key);
+        } else if (expected === 0 && key.startsWith("vault:")) store.add(next, key);
+        else store.put(next, key);
       };
       tx.oncomplete = () => { db.close(); resolve(next || req.result); };
       tx.onabort = () => {
@@ -175,4 +177,40 @@ export function updateApps(revision, transform) {
 export function updateBookmarks(revision, saved) {
   if (!session) throw Error("Unlock your workspace first.");
   return commit(revision, (next) => { next.saved = saved; });
+}
+
+export async function exportVault() {
+  const active = session;
+  if (!active) throw Error("Protect and unlock your workspace first.");
+  const envelope = await exchange(active.name);
+  await unseal(envelope, active);
+  if (session !== active) throw Error("Workspace locked.");
+  return packBackup(envelope);
+}
+
+// Import only after authenticating the entire archive. Use an unused alias,
+// and never migrate over an existing unprotected profile or its bookmarks.
+export async function restoreVault(file, original, alias, passphrase) {
+  if (session || !file?.size || file.size > limit) throw Error("Choose a backup up to 64 MB while signed out.");
+  const old = original.trim().toLowerCase(), next = alias.trim().toLowerCase() || old;
+  if (!validAlias(old) || !validAlias(next)) throw Error("Check both workspace aliases.");
+  const name = "vault:" + next;
+  if (await exchange(name)) throw Error("That alias already exists. Choose a new alias to keep both copies.");
+  const legacy = await exchange("personal");
+  if (!legacy?.locked && (legacy?.p || legacy?.apps?.length || JSON.parse(localStorage.getItem(bookmarkKey) || "[]").length))
+    throw Error("Protect your current workspace first. Then lock it and restore this backup.");
+  const envelope = unpackBackup(await file.arrayBuffer());
+  const key = await deriveKey(passphrase, envelope.salt);
+  let record;
+  try {
+    record = await unseal(envelope, { name: "vault:" + old, key });
+    if (record.revision !== envelope.revision || !Array.isArray(record.apps)) throw Error();
+  } catch { throw Error("Check the original alias, passphrase and backup file."); }
+  const salt = next === old ? envelope.salt : randomSalt();
+  const candidate = { name, salt, key: next === old ? key : await deriveKey(passphrase, salt) };
+  const data = next === old ? envelope : await seal(record, candidate);
+  if (session) throw Error("Workspace changed. Reload before restoring.");
+  await exchange(name, 0, data, legacy?.locked ? undefined : legacy?.revision ?? 0);
+  session = candidate;
+  try { localStorage.setItem("rolefold.lock", crypto.randomUUID()); } catch { /* The vault is already committed. */ }
 }

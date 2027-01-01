@@ -365,3 +365,5 @@ main [role="alert"] { color: #963d17; margin: 12px 0; }
 .privacy-bar button { color: #4831b8; font-size: inherit; text-decoration: underline; }
 .unlock { max-width: 500px; padding-top: 8vh; }
 .unlock h1 { font-size: 1.65rem; }
+.backup { max-width: min(540px, 94vw); margin: 20px auto; overflow-wrap: anywhere; }
+.backup input { min-width: 0; max-width: 100%; }

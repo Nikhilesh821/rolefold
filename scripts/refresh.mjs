@@ -6,11 +6,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { catalog, initialize, refreshRun } from "../app/catalog.mjs";
 import { direct } from "../app/boards.mjs";
 
-async function refresh() {
+async function refresh(source) {
   mkdirSync(".rolefold", { recursive: true });
   const db = initialize(new DatabaseSync(".rolefold/listings.sqlite"));
   try {
-    const run = await refreshRun(db);
+    const run = await refreshRun(db, Date.now(), undefined, source);
     const result = catalog(run.rows, true);
     const failed = result.sources.filter((s) => direct.includes(s.board) && s.state !== "ok");
     console.log(JSON.stringify({
@@ -29,11 +29,11 @@ const daily = process.argv.includes("--daily");
 do {
   const next = Date.now() + 86400000;
   try {
-    const success = await refresh();
+    const success = await refresh(daily ? "daily" : "command");
     if (!success && daily) {
       // Give failed feeds one retry after cooldown. Healthy boards stay cached.
       await delay(60000);
-      await refresh();
+      await refresh("retry");
     } else if (!success) process.exitCode = 1;
   } catch (error) {
     console.error("Catalog refresh failed", error.message);

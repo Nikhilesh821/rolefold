@@ -56,6 +56,11 @@ const upsert = `INSERT INTO job_boards(board,checked,success,state,listings,adde
 
 export function initialize(db) {
   db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS refresh_history (
+      id INTEGER PRIMARY KEY, started INTEGER NOT NULL, source TEXT NOT NULL,
+      attempted INTEGER NOT NULL, succeeded INTEGER NOT NULL, failed INTEGER NOT NULL,
+      importsChecked INTEGER NOT NULL, importsAvailable INTEGER NOT NULL, jobs INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS job_boards (
       board TEXT PRIMARY KEY, checked INTEGER NOT NULL, success INTEGER NOT NULL,
       state TEXT NOT NULL, listings TEXT NOT NULL, added INTEGER NOT NULL, removed INTEGER NOT NULL
@@ -70,15 +75,39 @@ export function loadBoards(db) {
   return table.map((board) => records.get(board) || empty(board));
 }
 
+// Keep only small count rows for polling. Local writes change total_changes,
+// while another connection (e.g. the daily worker) changes data_version.
+// Evaluate expiry on every request, even if there have been no writes.
+const summaries = new WeakMap();
+export function catalogSummary(db, now = Date.now()) {
+  const version = db.prepare("PRAGMA data_version").get().data_version;
+  const writes = db.prepare("SELECT total_changes() AS writes").get().writes;
+  let cached = summaries.get(db);
+  if (!cached || cached.version !== version || cached.writes !== writes) {
+    const records = db.prepare(`SELECT board, checked, success, state, added, removed,
+      json_array_length(listings) AS total, json_extract(listings, '$[0].reviewed') AS reviewed
+      FROM job_boards`).all();
+    const byBoard = new Map(records.map((record) => [record.board, record]));
+    const rows = table.map((board) => byBoard.get(board) || empty(board));
+    cached = { version, writes, rows };
+    summaries.set(db, cached);
+  }
+  return catalog(cached.rows, true, now);
+}
+
 // Coalesce concurrent refreshes within the same Next.js server process.
 const active = new WeakMap();
 export async function refreshBoards(db, now, read) {
   return (await refreshRun(db, now, read)).rows;
 }
 
-export async function refreshRun(db, now = Date.now(), read = readSource) {
+export function history(db) {
+  return db.prepare("SELECT * FROM refresh_history ORDER BY id DESC LIMIT 30").all();
+}
+
+export async function refreshRun(db, now = Date.now(), read = readSource, source = "browser") {
   if (active.has(db)) return active.get(db);
-  const pending = scan(db, now, read);
+  const pending = scan(db, now, read, source);
   active.set(db, pending);
   try {
     return await pending;
@@ -87,7 +116,7 @@ export async function refreshRun(db, now = Date.now(), read = readSource) {
   }
 }
 
-async function scan(db, now, read) {
+async function scan(db, now, read, source) {
   const todo = loadBoards(db).filter((row) => refreshDue(row, now));
   // Count actual feed attempts separately from reused snapshots and local files.
   const importsChecked = todo.filter((row) => Object.hasOwn(webBoards, row.board)).length;
@@ -119,17 +148,26 @@ async function scan(db, now, read) {
   const workers = await Promise.allSettled(Array.from({ length: 4 }, worker));
   const error = workers.find((w) => w.status === "rejected");
   if (error) throw error.reason;
-  return { rows: loadBoards(db), refresh };
+  const rows = loadBoards(db);
+  if (attempted || importsChecked || source !== "browser") {
+    const result = catalog(rows, true, now);
+    const imports = result.sources.filter((s) => Object.hasOwn(webBoards, s.board) && s.state === "ok");
+    db.prepare("INSERT INTO refresh_history VALUES(NULL,?,?,?,?,?,?,?,?)").run(
+      now, source, attempted, refresh.succeeded, refresh.failed, importsChecked, imports.length, result.active,
+    );
+    db.exec("DELETE FROM refresh_history WHERE id NOT IN (SELECT id FROM refresh_history ORDER BY id DESC LIMIT 30)");
+  }
+  return { rows, refresh };
 }
 
 export function catalog(rows, summary = false, now = Date.now()) {
   let count = 0;
   const jobs = [];
   const sources = rows.map((row) => {
-    const reviewed = row.jobs[0]?.reviewed;
+    const reviewed = row.reviewed ?? row.jobs?.[0]?.reviewed;
     const state = Object.hasOwn(webBoards, row.board) && row.state !== "ok"
       ? "import" : sourceState({ ...row, reviewed }, now);
-    const available = state === "ok" ? row.jobs.length : 0;
+    const available = state === "ok" ? (row.total ?? row.jobs.length) : 0;
     count += available;
     if (!summary && state === "ok") {
       for (const job of row.jobs) jobs.push({ ...job, checked: row.success });

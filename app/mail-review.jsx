@@ -47,6 +47,7 @@ export function MailReview({ apps, change, busy }) {
   const [items, show] = useState([]);
   const [info, notify] = useState("");
   const [client, setClient] = useState(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "");
+  const [days, setDays] = useState(90);
   const [loaded, ready] = useState(false);
   const [reading, wait] = useState(false);
   const active = useRef(null);
@@ -63,7 +64,9 @@ export function MailReview({ apps, change, busy }) {
     active.current = controller;
     wait(true);
     try {
-      const { rows, limited } = await read(controller.signal);
+      const { rows, limited, verified } = await read(controller.signal);
+      if (controller.signal.aborted) return;
+      if (verified) { notify("Gmail connected. No messages were read."); return; }
       const messages = await Promise.all(rows.map((row) => suggest(row, apps)));
       if (controller.signal.aborted) return;
       const unique = [...new Map(messages.map((m) => [m.key, m])).values()]
@@ -79,7 +82,7 @@ export function MailReview({ apps, change, busy }) {
   return <details className="mail-panel panel block" onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
     <summary>Review email updates</summary>
     <small>Nothing changes without your review. The history stores the outcome, time and a duplicate check, not the message body. Dates entered here use device time.</small>
-    <form className="records" onSubmit={(e) => {
+    {apps.length > 0 && <form className="records" onSubmit={(e) => {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(e.currentTarget));
       scan(async () => ({ rows: [{ ...data, date: Date.parse(data.date), source: "Pasted email" }] }));
@@ -95,13 +98,21 @@ export function MailReview({ apps, change, busy }) {
         if (file) scan(async () => ({ rows: [await parseEmail(file)] }));
         e.target.value = "";
       }} /></label>
-    </form>
+    </form>}
     <details>
       <summary>Optional Gmail scan</summary>
-      <p>Gmail read-only access covers the whole mailbox. This scan requests headers and snippets for up to 60 messages matching tracked companies over 90 days. No background sync. Access tokens stay in memory for this scan.</p>
-      <label>Google web client ID<input value={client} onChange={(e) => setClient(e.target.value.trim())} /></label>
-      <small>Use a web client with the Gmail API enabled and this website as an authorized origin. Never paste a secret.</small>
-      <button className="outline" disabled={!validClient(client) || reading} onClick={async () => {
+      <p>Gmail read-only access covers the whole mailbox. This scan requests headers and snippets for up to 60 messages matching tracked companies over the selected period. No background sync. Access tokens stay in memory for this scan.</p>
+      <label>Scan period<select value={days} disabled={reading} onChange={(e) => setDays(Number(e.target.value))}>
+        {[7, 30, 90].map((n) => <option key={n} value={n}>Last {n} days</option>)}
+      </select></label>
+      <label>Google web client ID<input disabled={reading} value={client} onChange={(e) => setClient(e.target.value.trim())} /></label>
+      <small>Use a web client with the Gmail API enabled and this authorized origin · {globalThis.location?.origin}. Never paste a secret.</small>
+      {loaded && <button className="outline" disabled={!validClient(client) || reading} onClick={() =>
+        scan(async (signal) => {
+          await checkGoogle(await authorize(client, signal), signal);
+          return { verified: true };
+        })}>Test connection only</button>}
+      <button className="outline" disabled={!validClient(client) || reading || (loaded && !apps.length)} onClick={async () => {
         if (!loaded) {
           try { await loadGoogle(); ready(true); } catch (e) { notify(e.message); }
           return;
@@ -109,9 +120,11 @@ export function MailReview({ apps, change, busy }) {
         scan(async (signal) => {
           const token = await authorize(client, signal);
           await checkGoogle(token, signal);
-          return readGmail(token, apps, signal);
+          return readGmail(token, apps, signal, fetch, days);
         });
       }}>{loaded ? "Authorize and scan Gmail" : "Load Google sign-in"}</button>
+      {!apps.length && <small>Prepare a packet before scanning. You can test the connection now.</small>}
+      <p><a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Manage or revoke Google access</a></p>
     </details>
     <div className="actions"><span role="status">{reading ? "Reading…" : info}</span>
       <button onClick={clear}>Cancel and clear results</button>

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { catalog, initialize, loadBoards, refreshRun } from "../../catalog.mjs";
+import { catalog, catalogSummary, history, initialize, loadBoards, refreshRun } from "../../catalog.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,9 +51,12 @@ async function discover(request, refresh) {
   }
   try {
     const summary = url.searchParams.get("summary") === "1";
-    if (!refresh) return json(catalog(loadBoards(db()), summary));
+    if (!refresh) {
+      const data = summary ? catalogSummary(db()) : catalog(loadBoards(db()));
+      return json({ ...data, history: history(db()) });
+    }
     const run = await refreshRun(db());
-    return json({ ...catalog(run.rows, summary), refresh: run.refresh });
+    return json({ ...catalog(run.rows, summary), refresh: run.refresh, history: history(db()) });
   } catch {
     return json({ error: "Could not load job listings." }, 503);
   }

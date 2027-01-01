@@ -102,3 +102,6 @@
 .eligibility dt { font-weight: 600; margin-top: 8px; }
 .eligibility dd { margin: 2px 0; color: #42495d; }
 .eligibility button { justify-self: start; white-space: normal; }
+.runs { margin-block: 12px; font-size: .92rem; }
+.runs ol { list-style: none; padding: 0; max-height: 290px; overflow: auto; }
+.runs li { display: grid; gap: 4px; padding-block: 10px; border-bottom: 1px solid var(--line); }

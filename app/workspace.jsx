@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Backup } from "./backup.jsx";
 import { enterVault, lock, requiresUnlock } from "./files.mjs";
 
 export function Workspace({ children }) {
+  const [backup, showBackup] = useState(false);
   const [mode, setMode] = useState("loading");
   const [error, report] = useState("");
   const [busy, wait] = useState(false);
@@ -10,7 +12,7 @@ export function Workspace({ children }) {
     requiresUnlock().then((locked) => setMode(locked ? "unlock" : "local"))
       .catch(() => setMode("local"));
     function otherTab(e) {
-      if (e.key === "rolefold.lock") { lock(); setMode("unlock"); }
+      if (e.key === "rolefold.lock") { lock(); showBackup(false); setMode("unlock"); }
     }
     window.addEventListener("storage", otherTab);
     return () => window.removeEventListener("storage", otherTab);
@@ -18,7 +20,7 @@ export function Workspace({ children }) {
   useEffect(() => {
     if (mode !== "private") return;
     let timer;
-    function close() { lock(); setMode("unlock"); }
+    function close() { lock(); showBackup(false); setMode("unlock"); }
     function reset() { clearTimeout(timer); timer = setTimeout(close, 15 * 60 * 1000); }
     reset();
     const events = ["keydown", "pointerdown", "scroll"];
@@ -32,13 +34,18 @@ export function Workspace({ children }) {
   }, [mode]);
 
   if (mode === "loading") return <main>Opening workspace…</main>;
+  if (backup && mode !== "private") return <main className="unlock">
+    <Backup restoring done={() => { showBackup(false); setMode("private"); }} cancel={() => showBackup(false)} />
+  </main>;
   if (mode === "local" || mode === "private") return <>
     <div className="privacy-bar">
       {mode === "local" ? <>Unprotected on this browser
         <button onClick={() => setMode("protect")}>Protect workspace</button></> :
         <>Protected · Locks after 15 minutes idle
-          <button onClick={() => { lock(); setMode("unlock"); }}>Lock now</button></>}
+          <button onClick={() => { lock(); showBackup(false); setMode("unlock"); }}>Lock now</button></>}
+      <button onClick={() => showBackup(!backup)}>{mode === "local" ? "Restore backup" : "Backup"}</button>
     </div>
+    {backup && <Backup cancel={() => showBackup(false)} />}
     {children}
   </>;
   const creating = mode !== "unlock";
@@ -63,7 +70,7 @@ export function Workspace({ children }) {
       <h1>{creating ? "Protect workspace" : "Unlock Rolefold"}</h1>
       <p>{mode === "protect" ? "Move the saved profile, applications, attachments and bookmarks into an encrypted workspace on this device." :
         creating ? "Start a separate, empty workspace in this browser." : "Use your local alias and passphrase on this device."}</p>
-      <small>The alias is visible in browser storage. Use a nickname. There is no password recovery or cloud backup. Reloading locks a protected workspace.</small>
+      <small>The alias is visible in browser storage. Use a nickname. Keep your own backup. Lost passphrases cannot be recovered. Reloading locks a protected workspace.</small>
       <label>Workspace alias<input required maxLength={40} name="alias" autoComplete="username" /></label>
       <label>Passphrase<input required minLength={12} type="password" name="password" autoComplete={creating ? "new-password" : "current-password"} /></label>
       {creating && <label>Repeat passphrase<input required type="password" name="repeat" autoComplete="new-password" /></label>}
@@ -72,6 +79,7 @@ export function Workspace({ children }) {
       <button type="button" disabled={busy} onClick={() => {
         report(""); setMode(mode === "protect" ? "local" : creating ? "unlock" : "create");
       }}>{mode === "protect" ? "Cancel" : creating ? "Back to unlock" : "Create separate workspace"}</button>
+      {!creating && <button type="button" disabled={busy} onClick={() => showBackup(true)}>Restore backup</button>}
     </form>
   </main>;
 }
